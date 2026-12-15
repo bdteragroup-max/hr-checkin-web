@@ -3,7 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { verifyToken } from "@/lib/jwt";
 import { cookies } from "next/headers";
 
-export const runtime = "nodejs"; // Rebuild trigger
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function GET() {
     const token = (await cookies()).get("token")?.value;
@@ -87,16 +88,17 @@ export async function GET() {
                 probIsUnlocked = now >= probUnlockDate;
             }
 
-            // 2. Monthly Track (Regular only)
+            // 2. Monthly Track (Regular only) — open immediately in December for year-end closing, otherwise 20th of each month
             const monthlyEvals = evals.filter((ev: any) => ev.category === "MONTHLY");
             let monthlyNextRound = currentMonth;
-            let monthlyUnlockDate = new Date(currentYear, currentMonth - 1, 20);
+            const monthlyUnlockDay = currentMonth === 12 ? 1 : 20;
+            let monthlyUnlockDate = new Date(currentYear, currentMonth - 1, monthlyUnlockDay);
             let monthlyDueDate = new Date(currentYear, currentMonth, 0);
             let monthlyIsUnlocked = now >= monthlyUnlockDate;
 
-            // 3. Annual Track (Regular only)
+            // 3. Annual Track (Mid-Year & Year-End)
             const annualEvals = evals.filter((ev: any) => ev.category === "ANNUAL");
-            let annualIsUnlocked = true; // Annual is usually open
+            let annualIsUnlocked = true; // Annual / Year-End is open
 
             return {
                 emp_id: emp.emp_id,

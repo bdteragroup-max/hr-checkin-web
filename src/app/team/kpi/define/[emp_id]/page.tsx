@@ -30,30 +30,140 @@ interface KPIItem {
     section: string;
 }
 
+function formatDateThaiShort(isoDate?: string | null): string {
+    if (!isoDate) return "-";
+    const m = String(isoDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return String(isoDate);
+    return `${m[3]}/${m[2]}/${Number(m[1]) + 543}`;
+}
+
 export default function KPIDefinePage() {
     const { emp_id } = useParams();
     const router = useRouter();
     const searchParams = useSearchParams();
     const category = searchParams.get("category") || "PROBATION";
     const round = searchParams.get("round");
+    const sessionParam = searchParams.get("session");
+    const defaultAnnualSession =
+        sessionParam ||
+        (new Date().getMonth() + 1 >= 7 ? "Year-End Assessment" : "Mid-Year Assessment");
 
     const [empInfo, setEmpInfo] = useState<any>(null);
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
+    const [attendancePreview, setAttendancePreview] = useState<any>(null);
+    const [loadingAttendance, setLoadingAttendance] = useState(false);
 
     const [items, setItems] = useState<KPIItem[]>([
         { objective: "", indicator: "", weight: 0, target_1: "", target_2: "", target_3: "", target_4: "", target_5: "", section: "KPI" }
     ]);
     const [periodStart, setPeriodStart] = useState("");
     const [periodEnd, setPeriodEnd] = useState("");
-    const [sessionName, setSessionName] = useState(category === "ANNUAL" ? "Mid-Year Assessment" : "");
-    const [year, setYear] = useState(new Date().getUTCFullYear());
+    const [sessionName, setSessionName] = useState(category === "ANNUAL" ? defaultAnnualSession : "");
+    const [year, setYear] = useState(
+        searchParams.get("year") ? Number(searchParams.get("year")) : new Date().getFullYear()
+    );
     const [currentRound, setCurrentRound] = useState<number>(1);
     const [isReadOnly, setIsReadOnly] = useState(false);
 
+    const buildStandardAnnualItems = (isLeader: boolean): KPIItem[] => {
+        const commonItems: KPIItem[] = [
+            { objective: "ผลงานตามเป้าหมายหลัก (Main KPIs)", indicator: "วัดผลตามความสำเร็จของเป้าหมายที่กำหนด", weight: 100, target_1: "", target_2: "", target_3: "", target_4: "", target_5: "", section: "KPI" },
+            { objective: "1. คุณภาพงาน (Quality)", indicator: "ปฏิบัติงานมีประสิทธิภาพและประสิทธิผล มองเห็นได้ชัดเจน", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
+            { objective: "2. ปริมาณงาน (Quantity)", indicator: "ควบคุมและเพิ่มเติมปริมาณงาน ดูแลงานที่มือให้เพียงพอ", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
+            { objective: "3. ความตั้งใจ / ความขยัน / ความทุ่มเท", indicator: "มีความทุ่มเทให้คุณหน้าที่รับผิดชอบให้เกิดประโยชน์สูงสุด", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
+            { objective: "4. ความรอบรู้ / ความเข้าใจในงาน", indicator: "สามารถแก้ไขปัญหาและเข้าใจในหน้าที่งานของตนเอง", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
+            { objective: "5. การเรียนรู้ / การพัฒนาตนเอง / การปรับตัว", indicator: "สามารถเรียนรู้สิ่งใหม่ๆ และพร้อมพัฒนาตนเอง", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
+            { objective: "6. การเชื่อฟังคำแนะนำ / คำสั่ง", indicator: "สามารถปฏิบัติตามคำสั่งและยอมรับเหตุผลในการโต้แย้ง", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
+            { objective: "7. ความรับผิดชอบ / ความเชื่อถือ / ความไว้วางใจได้", indicator: "ปฏิบัติงานแบบมืออาชีพแสดงให้เห็นถึงความน่าเชื่อถือ", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
+            { objective: "8. ความคิดเริ่มสร้างสรรค์ / ข้อคิดเห็นที่เป็นประโยชน์", indicator: "เสนอความคิดเห็นต่างๆ ที่เป็นประโยชน์ต่อบริษัท", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
+            { objective: "9. สัมพันธภาพในการทำงาน / มนุษยสัมพันธ์", indicator: "มนุษยสัมพันธ์ที่ดีกับเพื่อนร่วมงาน", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
+            { objective: "10. การรักษาระเบียบวินัย / ข้อบังคับของบริษัท", indicator: "ปฏิบัติตัวภายใต้กฎระเบียบของบริษัท", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
+            { objective: "11. การใช้ / การดูแล / การบำรุงรักษา เครื่องมือ/ทรัพย์สิน", indicator: "ดูแลทรัพย์สินบริษัทเป็นอย่างดี ไม่ทำลายทรัพย์สิน", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
+            { objective: "12. เข้าร่วมกิจกรรมของบริษัท", indicator: "ให้ความร่วมมือเข้าร่วมกิจกรรมต่างๆ", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
+            { objective: "13. มาสาย (Lateness)", indicator: "มาทำงานตรงเวลาตามที่บริษัทกำหนด", weight: 0, target_1: ">11 ครั้ง", target_2: "6-10 ครั้ง", target_3: "3-5 ครั้ง", target_4: "1-2 ครั้ง", target_5: "0 ครั้ง", section: "CORE_VALUE" },
+            { objective: "14. ลาป่วย (Sick Leave)", indicator: "สถิติการลาป่วย", weight: 0, target_1: ">5 ครั้ง", target_2: "3-4 ครั้ง", target_3: "2 ครั้ง", target_4: "1 ครั้ง", target_5: "0 ครั้ง", section: "CORE_VALUE" },
+            { objective: "15. ลากิจ (Personal Leave)", indicator: "สถิติการลากิจ", weight: 0, target_1: ">5 ครั้ง", target_2: "3-4 ครั้ง", target_3: "2 ครั้ง", target_4: "1-2 ครั้ง", target_5: "0 ครั้ง", section: "CORE_VALUE" }
+        ];
+
+        if (isLeader) {
+            commonItems.push(
+                { objective: "1. การบริหารการเปลี่ยนแปลง (Change Management)", indicator: "สนับสนุนวิธีการใหม่ๆ และสร้างโอกาสในการปรับปรุงและพัฒนา", weight: 0, target_1: "L1", target_2: "L2", target_3: "L3", target_4: "L4", target_5: "L5", section: "COMPETENCY" },
+                { objective: "2. การสร้างและบริหารทีม (Building a Successful Team)", indicator: "กำหนดทิศทาง เป้าหมาย และโครงสร้างบทบาทความรับผิดชอบที่ชัดเจน", weight: 0, target_1: "L1", target_2: "L2", target_3: "L3", target_4: "L4", target_5: "L5", section: "COMPETENCY" },
+                { objective: "3. การพัฒนาผู้อื่น (Developing Others)", indicator: "วางแผนและสนับสนุนการพัฒนารายบุคคล และให้ข้อมูลป้อนกลับ", weight: 0, target_1: "L1", target_2: "L2", target_3: "L3", target_4: "L4", target_5: "L5", section: "COMPETENCY" },
+                { objective: "4. การแก้ไขปัญหาและการตัดสินใจ (Problem Solving & Decision Making)", indicator: "ระบุประเด็นปัญหา เปรียบเทียบข้อมูล และเลือกวิธีการแก้ไขที่เหมาะสม", weight: 0, target_1: "L1", target_2: "L2", target_3: "L3", target_4: "L4", target_5: "L5", section: "COMPETENCY" },
+                { objective: "5. การบริหารผลการปฏิบัติงาน (Managing Performances)", indicator: "กำหนดเป้าหมาย ติดตามผล และประเมินผลการปฏิบัติงานร่วมกับทีม", weight: 0, target_1: "L1", target_2: "L2", target_3: "L3", target_4: "L4", target_5: "L5", section: "COMPETENCY" }
+            );
+        }
+        return commonItems;
+    };
+
+    const applyAnnualSessionState = (employee: any, targetSession: string, targetYear: number) => {
+        const isLeader = (employee?._count?.subordinates || 0) > 0;
+        const isYearEnd = targetSession.toLowerCase().includes("year-end");
+        setCurrentRound(isYearEnd ? 2 : 1);
+
+        const existingAnnual = employee?.kpi_evaluations?.find((ev: any) => {
+            if (ev.category !== "ANNUAL" || ev.year !== targetYear) return false;
+            const evSession = String(ev.session_name || "").toLowerCase();
+            return isYearEnd ? evSession.includes("year-end") : (!evSession || evSession.includes("mid-year"));
+        });
+
+        if (existingAnnual) {
+            setIsReadOnly(existingAnnual.status !== "draft" && existingAnnual.status !== "pending_employee");
+            setItems(existingAnnual.items || []);
+            if (existingAnnual.period_start) setPeriodStart(existingAnnual.period_start.split("T")[0]);
+            if (existingAnnual.period_end) setPeriodEnd(existingAnnual.period_end.split("T")[0]);
+            return;
+        }
+
+        setIsReadOnly(false);
+        if (isYearEnd) {
+            setPeriodStart(`${targetYear}-07-01`);
+            setPeriodEnd(`${targetYear}-12-31`);
+        } else {
+            setPeriodStart(`${targetYear}-01-01`);
+            setPeriodEnd(`${targetYear}-06-30`);
+        }
+
+        const standardItems = buildStandardAnnualItems(isLeader);
+        if (isYearEnd) {
+            const midYear = employee?.kpi_evaluations?.find((ev: any) =>
+                ev.category === "ANNUAL" &&
+                ev.year === targetYear &&
+                (!ev.session_name || String(ev.session_name).toLowerCase().includes("mid-year"))
+            );
+            const midKpiItems = (midYear?.items || [])
+                .filter((it: any) => it.section === "KPI")
+                .map((it: any) => ({
+                    objective: it.objective,
+                    indicator: it.indicator,
+                    weight: it.weight,
+                    target_1: it.target_1,
+                    target_2: it.target_2,
+                    target_3: it.target_3,
+                    target_4: it.target_4,
+                    target_5: it.target_5,
+                    section: "KPI"
+                }));
+
+            if (midKpiItems.length > 0) {
+                setItems([
+                    ...midKpiItems,
+                    ...standardItems.filter(it => it.section !== "KPI")
+                ]);
+                return;
+            }
+        }
+
+        setItems(standardItems);
+    };
+
     useEffect(() => {
         if (category === "ANNUAL") {
-            if (sessionName === "Mid-Year Assessment") {
+            if (empInfo) {
+                applyAnnualSessionState(empInfo, sessionName || defaultAnnualSession, year);
+            } else if (sessionName === "Mid-Year Assessment") {
                 setPeriodStart(`${year}-01-01`);
                 setPeriodEnd(`${year}-06-30`);
             } else {
@@ -71,14 +181,41 @@ export default function KPIDefinePage() {
     }, [category, sessionName, year]);
 
     useEffect(() => {
-        fetch(`/api/team/kpi/employee/${emp_id}`)
-            .then(r => r.json())
+        fetch(`/api/team/kpi/employee/${emp_id}`, { cache: "no-store" })
+            .then(async r => {
+                const ct = r.headers.get("content-type") || "";
+                if (!r.ok || !ct.includes("application/json")) return null;
+                return r.json();
+            })
             .then(data => {
-                if (data.ok && data.employee) {
+                if (data?.ok && data.employee) {
                     setEmpInfo(data.employee);
-                    const isLeader = (data.employee._count?.subordinates || 0) > 0;
 
-                    // Find the most relevant evaluation (ongoing or specified)
+                    if (category === "ANNUAL") {
+                        const targetYear = searchParams.get("year")
+                            ? Number(searchParams.get("year"))
+                            : new Date().getFullYear();
+                        let targetSession = sessionParam || "";
+                        if (!targetSession) {
+                            const hasMidYear = data.employee.kpi_evaluations?.some((ev: any) =>
+                                ev.category === "ANNUAL" &&
+                                ev.year === targetYear &&
+                                (!ev.session_name || String(ev.session_name).toLowerCase().includes("mid-year")) &&
+                                ev.status !== "draft" &&
+                                ev.status !== "pending_employee"
+                            );
+                            targetSession =
+                                hasMidYear || new Date().getMonth() + 1 >= 7
+                                    ? "Year-End Assessment"
+                                    : "Mid-Year Assessment";
+                        }
+                        setYear(targetYear);
+                        setSessionName(targetSession);
+                        applyAnnualSessionState(data.employee, targetSession, targetYear);
+                        return;
+                    }
+
+                    // Find the most relevant evaluation (ongoing or specified) for PROBATION / MONTHLY
                     const ongoing = data.employee.kpi_evaluations?.find((ev: any) =>
                         ev.category === category && (ev.status === 'draft' || ev.status === 'pending_employee' || ev.status === 'pending_supervisor')
                     );
@@ -90,62 +227,24 @@ export default function KPIDefinePage() {
                                 category === "PROBATION" ? completedRounds + 1 : 1
                         )
                     );
-                    const targetYear = searchParams.get("year") ? Number(searchParams.get("year")) : (ongoing ? ongoing.year : new Date().getUTCFullYear());
+                    const targetYear = searchParams.get("year") ? Number(searchParams.get("year")) : (ongoing ? ongoing.year : new Date().getFullYear());
 
                     const existing = data.employee.kpi_evaluations?.find((ev: any) => {
-                        const isMatch = ev.category === category;
-                        if (!isMatch) return false;
-
-                        if (category === "MONTHLY" || category === "PROBATION") {
-                            return ev.evaluation_no === targetRound && ev.year === targetYear;
-                        }
-                        return true;
+                        if (ev.category !== category) return false;
+                        return ev.evaluation_no === targetRound && ev.year === targetYear;
                     });
 
                     if (existing) {
                         setIsReadOnly(existing.status !== 'draft' && existing.status !== 'pending_employee');
                         setItems(existing.items || []);
-                        if (category !== "ANNUAL") {
-                            setPeriodStart(existing.period_start ? existing.period_start.split('T')[0] : "");
-                            setPeriodEnd(existing.period_end ? existing.period_end.split('T')[0] : "");
-                        }
-                        setSessionName(existing.session_name || (category === 'ANNUAL' ? 'Mid-Year Assessment' : ''));
-                        setYear(existing.year || new Date().getUTCFullYear());
-                        if (category === "PROBATION" || category === "MONTHLY") {
-                            setCurrentRound(existing.evaluation_no || (category === "MONTHLY" ? new Date().getMonth() + 1 : 1));
-                        }
+                        setPeriodStart(existing.period_start ? existing.period_start.split('T')[0] : "");
+                        setPeriodEnd(existing.period_end ? existing.period_end.split('T')[0] : "");
+                        setSessionName(existing.session_name || "");
+                        setYear(existing.year || new Date().getFullYear());
+                        setCurrentRound(existing.evaluation_no || (category === "MONTHLY" ? new Date().getMonth() + 1 : 1));
                     } else {
-                        const commonItems: KPIItem[] = [
-                            { objective: "ผลงานตามเป้าหมายหลัก (Main KPIs)", indicator: "วัดผลตามความสำเร็จของเป้าหมายที่กำหนด", weight: 100, target_1: "", target_2: "", target_3: "", target_4: "", target_5: "", section: "KPI" },
-                            { objective: "1. คุณภาพงาน (Quality)", indicator: "ปฏิบัติงานมีประสิทธิภาพและประสิทธิผล มองเห็นได้ชัดเจน", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
-                            { objective: "2. ปริมาณงาน (Quantity)", indicator: "ควบคุมและเพิ่มเติมปริมาณงาน ดูแลงานที่มือให้เพียงพอ", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
-                            { objective: "3. ความตั้งใจ / ความขยัน / ความทุ่มเท", indicator: "มีความทุ่มเทให้คุณหน้าที่รับผิดชอบให้เกิดประโยชน์สูงสุด", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
-                            { objective: "4. ความรอบรู้ / ความเข้าใจในงาน", indicator: "สามารถแก้ไขปัญหาและเข้าใจในหน้าที่งานของตนเอง", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
-                            { objective: "5. การเรียนรู้ / การพัฒนาตนเอง / การปรับตัว", indicator: "สามารถเรียนรู้สิ่งใหม่ๆ และพร้อมพัฒนาตนเอง", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
-                            { objective: "6. การเชื่อฟังคำแนะนำ / คำสั่ง", indicator: "สามารถปฏิบัติตามคำสั่งและยอมรับเหตุผลในการโต้แย้ง", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
-                            { objective: "7. ความรับผิดชอบ / ความเชื่อถือ / ความไว้วางใจได้", indicator: "ปฏิบัติงานแบบมืออาชีพแสดงให้เห็นถึงความน่าเชื่อถือ", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
-                            { objective: "8. ความคิดเริ่มสร้างสรรค์ / ข้อคิดเห็นที่เป็นประโยชน์", indicator: "เสนอความคิดเห็นต่างๆ ที่เป็นประโยชน์ต่อบริษัท", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
-                            { objective: "9. สัมพันธภาพในการทำงาน / มนุษยสัมพันธ์", indicator: "มนุษยสัมพันธ์ที่ดีกับเพื่อนร่วมงาน", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
-                            { objective: "10. การรักษาระเบียบวินัย / ข้อบังคับของบริษัท", indicator: "ปฏิบัติตัวภายใต้กฎระเบียบของบริษัท", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
-                            { objective: "11. การใช้ / การดูแล / การบำรุงรักษา เครื่องมือ/ทรัพย์สิน", indicator: "ดูแลทรัพย์สินบริษัทเป็นอย่างดี ไม่ทำลายทรัพย์สิน", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
-                            { objective: "12. เข้าร่วมกิจกรรมของบริษัท", indicator: "ให้ความร่วมมือเข้าร่วมกิจกรรมต่างๆ", weight: 0, target_1: "Poor", target_2: "Fair", target_3: "Good", target_4: "V.Good", target_5: "Excellent", section: "CORE_VALUE" },
-                            { objective: "13. มาสาย (Lateness)", indicator: "มาทำงานตรงเวลาตามที่บริษัทกำหนด", weight: 0, target_1: ">11 ครั้ง", target_2: "6-10 ครั้ง", target_3: "3-5 ครั้ง", target_4: "1-2 ครั้ง", target_5: "0 ครั้ง", section: "CORE_VALUE" },
-                            { objective: "14. ลาป่วย (Sick Leave)", indicator: "สถิติการลาป่วย", weight: 0, target_1: ">5 ครั้ง", target_2: "3-4 ครั้ง", target_3: "2 ครั้ง", target_4: "1 ครั้ง", target_5: "0 ครั้ง", section: "CORE_VALUE" },
-                            { objective: "15. ลากิจ (Personal Leave)", indicator: "สถิติการลากิจ", weight: 0, target_1: ">5 ครั้ง", target_2: "3-4 ครั้ง", target_3: "2 ครั้ง", target_4: "1-2 ครั้ง", target_5: "0 ครั้ง", section: "CORE_VALUE" }
-                        ];
-
-                        if (isLeader) {
-                            commonItems.push(
-                                { objective: "1. การบริหารการเปลี่ยนแปลง (Change Management)", indicator: "สนับสนุนวิธีการใหม่ๆ และสร้างโอกาสในการปรับปรุงและพัฒนา", weight: 0, target_1: "L1", target_2: "L2", target_3: "L3", target_4: "L4", target_5: "L5", section: "COMPETENCY" },
-                                { objective: "2. การสร้างและบริหารทีม (Building a Successful Team)", indicator: "กำหนดทิศทาง เป้าหมาย และโครงสร้างบทบาทความรับผิดชอบที่ชัดเจน", weight: 0, target_1: "L1", target_2: "L2", target_3: "L3", target_4: "L4", target_5: "L5", section: "COMPETENCY" },
-                                { objective: "3. การพัฒนาผู้อื่น (Developing Others)", indicator: "วางแผนและสนับสนุนการพัฒนารายบุคคล และให้ข้อมูลป้อนกลับ", weight: 0, target_1: "L1", target_2: "L2", target_3: "L3", target_4: "L4", target_5: "L5", section: "COMPETENCY" },
-                                { objective: "4. การแก้ไขปัญหาและการตัดสินใจ (Problem Solving & Decision Making)", indicator: "ระบุประเด็นปัญหา เปรียบเทียบข้อมูล และเลือกวิธีการแก้ไขที่เหมาะสม", weight: 0, target_1: "L1", target_2: "L2", target_3: "L3", target_4: "L4", target_5: "L5", section: "COMPETENCY" },
-                                { objective: "5. การบริหารผลการปฏิบัติงาน (Managing Performances)", indicator: "กำหนดเป้าหมาย ติดตามผล และประเมินผลการปฏิบัติงานร่วมกับทีม", weight: 0, target_1: "L1", target_2: "L2", target_3: "L3", target_4: "L4", target_5: "L5", section: "COMPETENCY" }
-                            );
-                        }
-
+                        setIsReadOnly(false);
                         if (category === "PROBATION") {
-                            const completedRounds = data.employee.kpi_evaluations?.filter((ev: any) => ev.category === "PROBATION" && (ev.status === 'completed' || ev.status === 'APPROVED')).length || 0;
                             const roundNo = targetRound || (completedRounds + 1);
                             setCurrentRound(roundNo);
                             const dates = calculateProbationDates(data.employee.hire_date, roundNo);
@@ -189,7 +288,6 @@ export default function KPIDefinePage() {
                                 .sort((a: any, b: any) => (b.year * 100 + b.evaluation_no) - (a.year * 100 + a.evaluation_no))[0];
 
                             if (previousMonthly && previousMonthly.items) {
-                                // Copy KPI items, removing database IDs and scores
                                 const templateItems = previousMonthly.items
                                     .filter((it: any) => it.section === "KPI")
                                     .map((it: any) => ({
@@ -212,48 +310,42 @@ export default function KPIDefinePage() {
                             } else {
                                 setItems([{ objective: "ผลงานตามเป้าหมายหลัก (Main KPIs)", indicator: "วัดผลตามความสำเร็จของเป้าหมายที่กำหนด", weight: 100, target_1: "", target_2: "", target_3: "", target_4: "", target_5: "", section: "KPI" }]);
                             }
-                        } else if (category === "ANNUAL") {
-                            // Logic to auto-detect if we should start Year-End
-                            const midYear = data.employee.kpi_evaluations?.find((ev: any) =>
-                                ev.category === 'ANNUAL' &&
-                                (ev.session_name?.includes('Mid-Year')) &&
-                                ev.year === year
-                            );
-
-                            if (midYear) {
-                                if (midYear.status === 'completed') {
-                                    setSessionName("Year-End Assessment");
-                                } else {
-                                    setSessionName("Mid-Year Assessment");
-                                }
-
-                                // Carry forward targets from Mid-Year if available
-                                if (midYear.items && midYear.items.length > 0) {
-                                    const templateItems = midYear.items.map((it: any) => ({
-                                        objective: it.objective,
-                                        indicator: it.indicator,
-                                        weight: it.weight,
-                                        target_1: it.target_1,
-                                        target_2: it.target_2,
-                                        target_3: it.target_3,
-                                        target_4: it.target_4,
-                                        target_5: it.target_5,
-                                        section: it.section
-                                    }));
-                                    setItems(templateItems);
-                                } else {
-                                    setItems(commonItems);
-                                }
-                            } else {
-                                setSessionName("Mid-Year Assessment");
-                                setItems(commonItems);
-                            }
                         }
                     }
                 }
             })
             .finally(() => setLoading(false));
-    }, [emp_id, category]);
+    }, [emp_id, category, sessionParam]);
+
+    const fetchAttendanceByPeriod = async (startD: string, endD: string, force = false) => {
+        if (category !== "ANNUAL" || !emp_id || !startD || !endD) return;
+        setLoadingAttendance(true);
+        try {
+            const res = await fetch(
+                `/api/team/kpi/attendance?emp_id=${emp_id}&start=${encodeURIComponent(startD)}&end=${encodeURIComponent(endD)}${force ? "&refresh=1" : ""}`,
+                { cache: "no-store" }
+            );
+            const ct = res.headers.get("content-type") || "";
+            if (res.ok && ct.includes("application/json")) {
+                const data = await res.json();
+                if (data?.ok && data.stats) {
+                    setAttendancePreview(data.stats);
+                }
+            }
+        } catch {
+            // ignore
+        } finally {
+            setLoadingAttendance(false);
+        }
+    };
+
+    useEffect(() => {
+        if (category !== "ANNUAL" || !emp_id || !periodStart || !periodEnd) return;
+        const timer = setTimeout(() => {
+            fetchAttendanceByPeriod(periodStart, periodEnd, false);
+        }, 250);
+        return () => clearTimeout(timer);
+    }, [category, emp_id, periodStart, periodEnd]);
 
     const p1Weight = useMemo(() => {
         return items.filter(it => it.section === "KPI").reduce((sum, it) => sum + (Number(it.weight) || 0), 0);
@@ -361,11 +453,11 @@ export default function KPIDefinePage() {
                         <label>รอบการประเมิน / ปี</label>
                         {category === "ANNUAL" ? (
                             <div style={{ display: 'flex', gap: 8 }}>
-                                <select value={sessionName} onChange={e => setSessionName(e.target.value)} style={{ flex: 1 }} disabled={isReadOnly}>
+                                <select value={sessionName} onChange={e => setSessionName(e.target.value)} style={{ flex: 1 }}>
                                     <option value="Mid-Year Assessment">Mid-Year Assessment (ครึ่งปีแรก)</option>
-                                    <option value="Year-End Assessment">Year-End Assessment (ปลายปี)</option>
+                                    <option value="Year-End Assessment">Year-End Assessment (ประเมินสิ้นปี)</option>
                                 </select>
-                                <input type="number" value={year} onChange={e => setYear(Number(e.target.value))} style={{ width: 100 }} disabled={isReadOnly} />
+                                <input type="number" value={year} onChange={e => setYear(Number(e.target.value))} style={{ width: 100 }} />
                             </div>
                         ) : category === "MONTHLY" ? (
                             <input disabled value={`KPI เดือน ${currentRound}/${year}`} />
@@ -393,6 +485,31 @@ export default function KPIDefinePage() {
                                 disabled={isReadOnly}
                             />
                         </div>
+                        {category === "ANNUAL" && periodStart && periodEnd && (
+                            <div style={{ marginTop: 12, padding: '10px 14px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: 12, color: '#334155' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                                    <div style={{ fontWeight: 700, color: '#0f172a' }}>
+                                        สถิติ HumanSoft + ระบบเว็บ ตามช่วงเวลาประเมิน ({formatDateThaiShort(periodStart)} – {formatDateThaiShort(periodEnd)})
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => fetchAttendanceByPeriod(periodStart, periodEnd, true)}
+                                        disabled={loadingAttendance}
+                                        style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#ffffff', color: '#334155', fontSize: 11, fontWeight: 700, cursor: loadingAttendance ? 'not-allowed' : 'pointer' }}
+                                    >
+                                        <ArrowPathIcon width={12} className={loadingAttendance ? "animate-spin" : ""} />
+                                        <span>{loadingAttendance ? "กำลังดึงข้อมูล..." : "ดึงข้อมูลตามช่วงเวลานี้ใหม่"}</span>
+                                    </button>
+                                </div>
+                                {attendancePreview && (
+                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginTop: 8, fontSize: 12 }}>
+                                        <span>มาสาย: <strong style={{ color: '#dc2626' }}>{attendancePreview.latenessCount} ครั้ง</strong> (คะแนน {attendancePreview.latenessScore}/5)</span>
+                                        <span>ลาป่วย: <strong style={{ color: '#dc2626' }}>{attendancePreview.sickLeaveCount} ครั้ง</strong> (คะแนน {attendancePreview.sickLeaveScore}/5)</span>
+                                        <span>ลากิจ: <strong style={{ color: '#dc2626' }}>{attendancePreview.personalLeaveCount} ครั้ง</strong> (คะแนน {attendancePreview.personalLeaveScore}/5)</span>
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </div>
                 </div>
 
@@ -433,6 +550,28 @@ export default function KPIDefinePage() {
                                                 </button>
                                             )}
                                         </div>
+
+                                        {attendancePreview && (item.objective.includes("มาสาย") || item.objective.includes("ลาป่วย") || item.objective.includes("ลากิจ")) && (() => {
+                                            const isLate = item.objective.includes("มาสาย");
+                                            const isSick = item.objective.includes("ลาป่วย");
+                                            const totalCnt = isLate ? attendancePreview.latenessCount : isSick ? attendancePreview.sickLeaveCount : attendancePreview.personalLeaveCount;
+                                            const hsCnt = isLate ? attendancePreview.hsLatenessCount : isSick ? attendancePreview.hsSickLeaveCount : attendancePreview.hsPersonalLeaveCount;
+                                            const localCnt = isLate ? attendancePreview.localLatenessCount : isSick ? attendancePreview.localSickLeaveCount : attendancePreview.localPersonalLeaveCount;
+                                            const autoRating = isLate ? attendancePreview.latenessScore : isSick ? attendancePreview.sickLeaveScore : attendancePreview.personalLeaveScore;
+                                            const datesList: string[] = (isLate ? attendancePreview.lateDates : isSick ? attendancePreview.sickLeaveDates : attendancePreview.personalLeaveDates) || [];
+                                            return (
+                                                <div style={{ marginBottom: 12, padding: '8px 12px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', fontSize: 12, color: '#991b1b' }}>
+                                                    <div style={{ fontWeight: 700 }}>
+                                                        ดึงตามช่วงเวลาประเมิน ({formatDateThaiShort(periodStart)} – {formatDateThaiShort(periodEnd)}): รวม {totalCnt} ครั้ง → คะแนนอัตโนมัติ {autoRating}/5 (HumanSoft: {hsCnt ?? 0} | ระบบเว็บ: {localCnt ?? 0})
+                                                    </div>
+                                                    {datesList.length > 0 && (
+                                                        <div style={{ marginTop: 2, fontSize: 11, color: '#b91c1c' }}>
+                                                            วันที่: {datesList.map(formatDateThaiShort).join(", ")}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })()}
 
                                         <div className={styles.grid3}>
                                             <div className={styles.inputGroup}>

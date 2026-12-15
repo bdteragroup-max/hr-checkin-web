@@ -152,11 +152,12 @@ export async function POST(req: Request) {
             const p3 = allItems.filter(it => it.section === "COMPETENCY");
 
             const isProbation = evaluation.category === 'PROBATION';
+            const isMonthly = evaluation.category === 'MONTHLY';
             const hasP3 = p3.length > 0;
             
             let totalScore = 0;
-            if (isProbation) {
-                // Probation: 100% Part 1 (KPI)
+            if (isProbation || isMonthly) {
+                // Probation & Monthly: 100% Part 1 (KPI)
                 totalScore = p1.reduce((sum, it) => sum + (Number(it.weight) / 100) * (it.supervisor_score || 0), 0);
             } else {
                 // Annual: 70 / 20 / 10 or 70 / 30

@@ -14,12 +14,47 @@ import {
 } from "@heroicons/react/24/solid";
 import styles from "./page.module.css";
 
+function resolveEvalPeriodDates(ev: any): { start: string; end: string } {
+    const yr = Number(ev?.year) || new Date().getFullYear();
+    const isYearEnd = String(ev?.session_name || "").toLowerCase().includes("year-end");
+    const defaultStart = isYearEnd ? `${yr}-07-01` : `${yr}-01-01`;
+    const defaultEnd = isYearEnd ? `${yr}-12-31` : `${yr}-06-30`;
+    const sMatch = ev?.period_start ? String(ev.period_start).match(/^(\d{4}-\d{2}-\d{2})/) : null;
+    const eMatch = ev?.period_end ? String(ev.period_end).match(/^(\d{4}-\d{2}-\d{2})/) : null;
+    return {
+        start: sMatch ? sMatch[1] : defaultStart,
+        end: eMatch ? eMatch[1] : defaultEnd,
+    };
+}
+
+function formatDateThaiShort(isoDate: string): string {
+    const [y, m, d] = String(isoDate).slice(0, 10).split("-").map(Number);
+    if (!y || !m || !d) return isoDate;
+    return `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${y + 543}`;
+}
+
+function buildAttendanceResultText(
+    label: string,
+    totalCount: number,
+    hsCount: number,
+    localCount: number,
+    dates: string[],
+    hsConnected: boolean
+): string {
+    if (!hsConnected) {
+        return `${label} ${totalCount} ครั้ง`;
+    }
+    const datePart = dates && dates.length > 0 ? ` (${dates.map(formatDateThaiShort).join(", ")})` : "";
+    return `${label} ${totalCount} ครั้ง [HumanSoft API: ${hsCount} ครั้ง | ระบบเว็บ: ${localCount} ครั้ง]${datePart}`;
+}
+
 export default function KPISelfRatePage() {
     const { id } = useParams();
     const router = useRouter();
 
     const [evaluation, setEvaluation] = useState<any>(null);
     const [loading, setLoading] = useState(true);
+    const [syncingHs, setSyncingHs] = useState(false);
     const [submitting, setSubmitting] = useState(false);
 
     const [items, setItems] = useState<any[]>([]);
@@ -27,51 +62,113 @@ export default function KPISelfRatePage() {
     const [comment, setComment] = useState("");
     const [attendance, setAttendance] = useState<any>(null);
 
+    const applyAttendanceToItems = (currentItems: any[], stats: any) => {
+        if (!stats) return currentItems;
+        return currentItems.map((it: any) => {
+            if (it.objective.includes("มาสาย")) {
+                return {
+                    ...it,
+                    result_description: buildAttendanceResultText(
+                        "มาสาย",
+                        stats.latenessCount,
+                        stats.hsLatenessCount ?? 0,
+                        stats.localLatenessCount ?? 0,
+                        stats.lateDates || [],
+                        !!stats.humansoftConnected
+                    ),
+                    employee_score: stats.latenessScore,
+                };
+            }
+            if (it.objective.includes("ลาป่วย")) {
+                return {
+                    ...it,
+                    result_description: buildAttendanceResultText(
+                        "ลาป่วย",
+                        stats.sickLeaveCount,
+                        stats.hsSickLeaveCount ?? 0,
+                        stats.localSickLeaveCount ?? 0,
+                        stats.sickLeaveDates || [],
+                        !!stats.humansoftConnected
+                    ),
+                    employee_score: stats.sickLeaveScore,
+                };
+            }
+            if (it.objective.includes("ลากิจ")) {
+                return {
+                    ...it,
+                    result_description: buildAttendanceResultText(
+                        "ลากิจ",
+                        stats.personalLeaveCount,
+                        stats.hsPersonalLeaveCount ?? 0,
+                        stats.localPersonalLeaveCount ?? 0,
+                        stats.personalLeaveDates || [],
+                        !!stats.humansoftConnected
+                    ),
+                    employee_score: stats.personalLeaveScore,
+                };
+            }
+            return it;
+        });
+    };
+
+    const handleRefreshHumanSoft = async () => {
+        if (!evaluation || syncingHs) return;
+        setSyncingHs(true);
+        try {
+            const period = resolveEvalPeriodDates(evaluation);
+            const aRes = await fetch(
+                `/api/team/kpi/attendance?emp_id=${evaluation.emp_id}&start=${period.start}&end=${period.end}&refresh=1`,
+                { cache: "no-store" }
+            );
+            const ct = aRes.headers.get("content-type") || "";
+            if (aRes.ok && ct.includes("application/json")) {
+                const aData = await aRes.json();
+                if (aData?.ok && aData.stats) {
+                    setAttendance(aData.stats);
+                    setItems(prev => applyAttendanceToItems(prev, aData.stats));
+                }
+            }
+        } catch {
+            // ignore
+        } finally {
+            setSyncingHs(false);
+        }
+    };
+
     useEffect(() => {
-        fetch("/api/kpi")
-            .then(r => r.json())
+        fetch("/api/kpi", { cache: "no-store" })
+            .then(async r => {
+                const ct = r.headers.get("content-type") || "";
+                if (!r.ok || !ct.includes("application/json")) return null;
+                return r.json();
+            })
             .then(async data => {
-                if (data.ok) {
+                if (data?.ok && Array.isArray(data.list)) {
                     const found = data.list.find((e: any) => e.id === Number(id));
                     if (found) {
                         setEvaluation(found);
                         let attendanceStats: any = null;
                         if (found.category === 'ANNUAL') {
                             try {
-                                const aRes = await fetch(`/api/team/kpi/attendance?emp_id=${found.emp_id}&start=${found.period_start}&end=${found.period_end}`);
-                                if (aRes.ok) {
+                                const period = resolveEvalPeriodDates(found);
+                                const aRes = await fetch(`/api/team/kpi/attendance?emp_id=${found.emp_id}&start=${period.start}&end=${period.end}`, { cache: "no-store" });
+                                const aCt = aRes.headers.get("content-type") || "";
+                                if (aRes.ok && aCt.includes("application/json")) {
                                     const aData = await aRes.json();
                                     attendanceStats = aData.stats;
                                     setAttendance(aData.stats);
                                 }
-                            } catch (err) {
-                                console.error("Failed to fetch attendance:", err);
+                            } catch {
+                                // ignore
                             }
                         }
 
-                        setItems(found.items.filter((it: any) => it.section !== "DEVELOPMENT").map((it: any) => {
-                            let autoResult = it.result_description || "";
-                            let autoScore = it.employee_score || 0;
-
-                            if (attendanceStats) {
-                                if (it.objective.includes("มาสาย")) {
-                                    autoResult = `มาสาย ${attendanceStats.latenessCount} ครั้ง`;
-                                    autoScore = attendanceStats.latenessScore;
-                                } else if (it.objective.includes("ลาป่วย")) {
-                                    autoResult = `ลาป่วย ${attendanceStats.sickLeaveCount} ครั้ง`;
-                                    autoScore = attendanceStats.sickLeaveScore;
-                                } else if (it.objective.includes("ลากิจ")) {
-                                    autoResult = `ลากิจ ${attendanceStats.personalLeaveCount} ครั้ง`;
-                                    autoScore = attendanceStats.personalLeaveScore;
-                                }
-                            }
-
-                            return {
-                                ...it,
-                                result_description: autoResult,
-                                employee_score: autoScore
-                            };
+                        const baseItems = found.items.filter((it: any) => it.section !== "DEVELOPMENT").map((it: any) => ({
+                            ...it,
+                            result_description: it.result_description || "",
+                            employee_score: it.employee_score || 0
                         }));
+                        setItems(attendanceStats ? applyAttendanceToItems(baseItems, attendanceStats) : baseItems);
 
                         const existingDev = found.items.filter((it: any) => it.section === "DEVELOPMENT");
                         if (existingDev.length > 0) {
@@ -206,6 +303,15 @@ export default function KPISelfRatePage() {
                                 {evaluation.category === 'ANNUAL' && <span style={{ fontSize: 11, opacity: 0.7, marginLeft: 4 }}>({evaluation.year})</span>}
                             </div>
                         </div>
+                        <div className={styles.inputGroup}>
+                            <label>ช่วงเวลาประเมิน (Period)</label>
+                            <div style={{ fontSize: 14, fontWeight: 700, color: '#1e293b' }}>
+                                {(() => {
+                                    const p = resolveEvalPeriodDates(evaluation);
+                                    return `${formatDateThaiShort(p.start)} – ${formatDateThaiShort(p.end)}`;
+                                })()}
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -241,24 +347,64 @@ export default function KPISelfRatePage() {
                                                 </div>
 
                                                 <div className={styles.itemContent}>
-                                                    {/* --- Locked Badge for Attendance --- */}
-                                                    {(item.objective.includes("มาสาย") || item.objective.includes("ลาป่วย") || item.objective.includes("ลากิจ")) && (
-                                                        <div className={styles.lockedBadge}>
-                                                            <CheckBadgeIcon width={14} />
-                                                            <span>
-                                                                คะแนนคำนวณจากระบบอัตโนมัติ (Locked)
+                                                    {/* --- Locked Badge & HumanSoft Comparison for Attendance --- */}
+                                                    {(item.objective.includes("มาสาย") || item.objective.includes("ลาป่วย") || item.objective.includes("ลากิจ")) && (() => {
+                                                        const isLate = item.objective.includes("มาสาย");
+                                                        const isSick = item.objective.includes("ลาป่วย");
+                                                        const totalCnt = attendance ? (isLate ? attendance.latenessCount : isSick ? attendance.sickLeaveCount : attendance.personalLeaveCount) : 0;
+                                                        const hsCnt = attendance ? (isLate ? attendance.hsLatenessCount : isSick ? attendance.hsSickLeaveCount : attendance.personalLeaveCount !== undefined ? attendance.hsPersonalLeaveCount : 0) : 0;
+                                                        const localCnt = attendance ? (isLate ? attendance.localLatenessCount : isSick ? attendance.localSickLeaveCount : attendance.localPersonalLeaveCount) : 0;
+                                                        const datesList: string[] = attendance ? (isLate ? attendance.lateDates : isSick ? attendance.sickLeaveDates : attendance.personalLeaveDates) || [] : [];
+
+                                                        return (
+                                                            <div style={{ marginBottom: 12 }}>
+                                                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                                                                    <div className={styles.lockedBadge} style={{ marginBottom: 0 }}>
+                                                                        <CheckBadgeIcon width={14} />
+                                                                        <span>
+                                                                            คะแนนคำนวณจากระบบอัตโนมัติ (Locked)
+                                                                            {attendance && (
+                                                                                <strong style={{ marginLeft: 8, color: '#ffffff' }}>
+                                                                                    — สถิติรวม: {totalCnt} ครั้ง
+                                                                                </strong>
+                                                                            )}
+                                                                        </span>
+                                                                    </div>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={handleRefreshHumanSoft}
+                                                                        disabled={syncingHs}
+                                                                        style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#ffffff', color: '#334155', fontSize: 11, fontWeight: 700, cursor: syncingHs ? 'not-allowed' : 'pointer' }}
+                                                                    >
+                                                                        <ArrowPathIcon width={12} className={syncingHs ? "animate-spin" : ""} />
+                                                                        <span>{syncingHs ? "กำลังเทียบ HumanSoft..." : "เทียบข้อมูล HumanSoft ล่าสุด"}</span>
+                                                                    </button>
+                                                                </div>
+
                                                                 {attendance && (
-                                                                    <strong style={{ marginLeft: 8, color: '#1e293b' }}>
-                                                                        — สถิติ: {
-                                                                            item.objective.includes("มาสาย") ? `${attendance.latenessCount} ครั้ง` :
-                                                                            item.objective.includes("ลาป่วย") ? `${attendance.sickLeaveCount} ครั้ง` :
-                                                                            item.objective.includes("ลากิจ") ? `${attendance.personalLeaveCount} ครั้ง` : ""
-                                                                        }
-                                                                    </strong>
+                                                                    <div style={{ marginTop: 8, padding: '10px 12px', borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: 12, color: '#334155' }}>
+                                                                        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, fontWeight: 700 }}>
+                                                                            <span style={{ color: attendance.humansoftConnected ? '#059669' : '#64748b' }}>
+                                                                                ● {attendance.humansoftConnected ? "เชื่อมต่อ HumanSoft API แล้ว" : "ข้อมูลจากระบบเช็คอินเว็บ"}
+                                                                            </span>
+                                                                            {attendance.periodStart && attendance.periodEnd && (
+                                                                                <span style={{ color: '#475569' }}>
+                                                                                    ช่วงเวลา: <strong style={{ color: '#0f172a' }}>{formatDateThaiShort(attendance.periodStart)} – {formatDateThaiShort(attendance.periodEnd)}</strong>
+                                                                                </span>
+                                                                            )}
+                                                                            <span>HumanSoft API: <strong style={{ color: '#0f172a' }}>{hsCnt ?? 0} ครั้ง</strong></span>
+                                                                            <span>ระบบเว็บ (ก่อนเชื่อม/เพิ่มเติม): <strong style={{ color: '#0f172a' }}>{localCnt ?? 0} ครั้ง</strong></span>
+                                                                        </div>
+                                                                        {datesList.length > 0 && (
+                                                                            <div style={{ marginTop: 4, fontSize: 11, color: '#64748b' }}>
+                                                                                วันที่บันทึก ({datesList.length} วัน): {datesList.map(formatDateThaiShort).join(", ")}
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
                                                                 )}
-                                                            </span>
-                                                        </div>
-                                                    )}
+                                                            </div>
+                                                        );
+                                                    })()}
 
                                                     <div className={styles.indicatorBox}>
                                                         <div className={styles.indicatorLabel}>ตัวชี้วัด / เกณฑ์การพิจารณา:</div>

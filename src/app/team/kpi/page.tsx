@@ -40,20 +40,49 @@ interface Subordinate {
 export default function SupervisorKPIPage() {
     const [list, setList] = useState<Subordinate[]>([]);
     const [loading, setLoading] = useState(true);
+    const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const [activeTab, setActiveTab] = useState<'trial' | 'regular'>('trial');
 
     const currentMonth = new Date().getMonth() + 1;
     const currentYear = new Date().getFullYear();
 
-    const refresh = () => {
+    const refresh = async () => {
         setLoading(true);
-        fetch("/api/team/kpi/employees", { cache: "no-store" })
-            .then(r => r.json())
-            .then(data => {
-                if (data.ok) setList(data.list);
-            })
-            .catch(err => console.error("Fetch KPI Error:", err))
-            .finally(() => setLoading(false));
+        setErrorMsg(null);
+        try {
+            let res = await fetch("/api/team/kpi/employees", { cache: "no-store" });
+            if (res.status === 404) {
+                res = await fetch("/api/team/kpi", { cache: "no-store" });
+            }
+
+            const contentType = res.headers.get("content-type") || "";
+            if (!contentType.includes("application/json")) {
+                setErrorMsg(
+                    res.status === 404
+                        ? "ไม่พบ API ข้อมูล KPI (404) — กรุณารีสตาร์ทเซิร์ฟเวอร์ (npm run dev) หรือกดรีเฟรชอีกครั้ง"
+                        : `เซิร์ฟเวอร์ตอบกลับผิดรูปแบบ (HTTP ${res.status})`
+                );
+                return;
+            }
+
+            const data = await res.json();
+            if (!res.ok) {
+                if (res.status === 401) {
+                    window.location.href = "/";
+                    return;
+                }
+                setErrorMsg(data?.message || data?.error || `ไม่สามารถโหลดข้อมูล KPI ได้ (HTTP ${res.status})`);
+                return;
+            }
+
+            if (data.ok && Array.isArray(data.list)) {
+                setList(data.list);
+            }
+        } catch (err: any) {
+            setErrorMsg(err?.message || "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
+        } finally {
+            setLoading(false);
+        }
     };
 
     useEffect(() => {
@@ -108,6 +137,19 @@ export default function SupervisorKPIPage() {
                     </div>
                 </div>
 
+                {errorMsg && (
+                    <div style={{ marginBottom: 16, padding: "12px 16px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 12, color: "#b91c1c", fontSize: 13, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                        <span>{errorMsg}</span>
+                        <button
+                            type="button"
+                            onClick={refresh}
+                            style={{ padding: "6px 12px", background: "#dc2626", color: "#fff", border: "none", borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}
+                        >
+                            ลองใหม่
+                        </button>
+                    </div>
+                )}
+
                 {loading ? (
                     <div className={styles.loadingContainer}>
                         <ArrowPathIcon width={40} className="animate-spin mx-auto mb-4 opacity-10" />
@@ -140,45 +182,89 @@ export default function SupervisorKPIPage() {
                                     </div>
 
                                     {filtered.map((emp, i) => {
-                                        const renderTrack = (category: string, label: string, info: any) => {
-                                            // Priority Logic: 
-                                            // 1. For MONTHLY, try to find current month/year first
-                                            // 2. Otherwise find first uncompleted for that category
-                                            // 3. Otherwise find latest completed for that category
-                                            
-                                            let currentEval = null;
-                                            if (category === 'MONTHLY') {
-                                                currentEval = emp.evaluations.find(ev => 
-                                                    (ev as any).category === 'MONTHLY' && 
-                                                    ev.year === currentYear && 
+                                        const renderTrack = (
+                                            trackKey: 'PROBATION' | 'MONTHLY' | 'ANNUAL_MID' | 'ANNUAL_END',
+                                            label: string,
+                                            info: any
+                                        ) => {
+                                            const category = trackKey.startsWith('ANNUAL') ? 'ANNUAL' : trackKey;
+                                            const targetSession =
+                                                trackKey === 'ANNUAL_END'
+                                                    ? 'Year-End Assessment'
+                                                    : trackKey === 'ANNUAL_MID'
+                                                        ? 'Mid-Year Assessment'
+                                                        : null;
+
+                                            let currentEval: any = null;
+                                            if (trackKey === 'MONTHLY') {
+                                                currentEval = emp.evaluations.find(ev =>
+                                                    (ev as any).category === 'MONTHLY' &&
+                                                    ev.year === currentYear &&
                                                     ev.evaluation_no === currentMonth
                                                 );
-                                            }
-
-                                            // Only fall back to others if we don't have a current one
-                                            if (!currentEval) {
-                                                currentEval = emp.evaluations.find(ev => (ev as any).category === category && ev.status !== 'completed' && ev.status !== 'APPROVED');
-                                            }
-                                            
-                                            // Only show completed ones if we are NOT currently in an unlocked state for a new one
-                                            if (!currentEval && !info.is_unlocked) {
-                                                currentEval = emp.evaluations.find(ev => (ev as any).category === category && (ev.status === 'completed' || ev.status === 'APPROVED'));
+                                            } else if (trackKey === 'ANNUAL_END') {
+                                                currentEval = emp.evaluations.find(ev =>
+                                                    (ev as any).category === 'ANNUAL' &&
+                                                    ev.year === currentYear &&
+                                                    String(ev.session_name || '').toLowerCase().includes('year-end')
+                                                );
+                                            } else if (trackKey === 'ANNUAL_MID') {
+                                                currentEval = emp.evaluations.find(ev =>
+                                                    (ev as any).category === 'ANNUAL' &&
+                                                    ev.year === currentYear &&
+                                                    (!ev.session_name || String(ev.session_name).toLowerCase().includes('mid-year'))
+                                                );
+                                            } else {
+                                                // PROBATION
+                                                currentEval = emp.evaluations.find(ev =>
+                                                    (ev as any).category === 'PROBATION' &&
+                                                    ev.status !== 'completed' &&
+                                                    ev.status !== 'APPROVED'
+                                                );
+                                                if (!currentEval && !info.is_unlocked) {
+                                                    currentEval = emp.evaluations.find(ev =>
+                                                        (ev as any).category === 'PROBATION' &&
+                                                        (ev.status === 'completed' || ev.status === 'APPROVED')
+                                                    );
+                                                }
                                             }
 
                                             const statusInfo = currentEval ? getStatusInfo(currentEval.status) : null;
-                                            const isMismatch = currentEval && (currentEval as any).category !== category;
+                                            const isDone =
+                                                currentEval?.status === 'completed' ||
+                                                currentEval?.status === 'APPROVED';
+                                            const isPendingApproval =
+                                                currentEval?.status === 'PENDING_APPROVAL' ||
+                                                currentEval?.status === 'pending_approval';
+
+                                            const defineHref =
+                                                trackKey === 'MONTHLY'
+                                                    ? `/team/kpi/define/${emp.emp_id}?category=MONTHLY&round=${currentMonth}&year=${currentYear}`
+                                                    : targetSession
+                                                        ? `/team/kpi/define/${emp.emp_id}?category=ANNUAL&session=${encodeURIComponent(targetSession)}&year=${currentYear}`
+                                                        : `/team/kpi/define/${emp.emp_id}?category=${category}`;
+
+                                            const startBtnLabel =
+                                                trackKey === 'ANNUAL_END'
+                                                    ? 'เริ่มประเมินสิ้นปี'
+                                                    : trackKey === 'ANNUAL_MID'
+                                                        ? 'เริ่มประเมินครึ่งปี'
+                                                        : 'เริ่มเป้าหมาย';
 
                                             return (
-                                                <div className={styles.trackRow} key={category}>
+                                                <div className={styles.trackRow} key={trackKey}>
                                                     <div className={styles.trackMeta}>
                                                         <div className={styles.trackLabel}>{label}</div>
                                                         <div className={styles.trackVal}>
-                                                            {currentEval && !isMismatch ? (
+                                                            {currentEval ? (
                                                                 <>
-                                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                                                                         <span style={{ color: '#d93025', fontWeight: 800 }}>
-                                                                            {category === 'MONTHLY' ? `KPI เดือน ${currentEval.evaluation_no}/${currentEval.year || ''}` :
-                                                                                category === 'ANNUAL' ? (currentEval.session_name || 'Annual KPI') : `ครั้งที่ ${currentEval.evaluation_no}`}
+                                                                            {trackKey === 'MONTHLY'
+                                                                                ? `KPI เดือน ${currentEval.evaluation_no}/${currentEval.year || ''}`
+                                                                                : category === 'ANNUAL'
+                                                                                    ? `${currentEval.session_name || targetSession || 'Annual KPI'} (${currentEval.year || currentYear})`
+                                                                                    : `ครั้งที่ ${currentEval.evaluation_no}`}
                                                                         </span>
                                                                         {statusInfo && (
                                                                             <div className={styles.statusBadgeSmall} style={{ backgroundColor: statusInfo.color + "15", color: statusInfo.color }}>
@@ -186,20 +272,31 @@ export default function SupervisorKPIPage() {
                                                                             </div>
                                                                         )}
                                                                     </div>
-                                                                    {category === 'MONTHLY' && (
+                                                                    {trackKey === 'MONTHLY' && (
                                                                         <div style={{ fontSize: '10px', marginTop: '2px', opacity: 0.8, color: '#94a3b8' }}>
-                                                                            (เปิดให้ประเมินวันที่ 20 ของทุกเดือน)
+                                                                            {currentMonth === 12
+                                                                                ? '(เปิดให้ประเมินรอบสิ้นปี เดือน 12)'
+                                                                                : '(เปิดให้ประเมินวันที่ 20 ของทุกเดือน)'}
                                                                         </div>
                                                                     )}
                                                                 </>
                                                             ) : (
                                                                 <>
                                                                     <span style={{ color: '#94a3b8' }}>
-                                                                        ยังไม่ได้เริ่ม{category === 'MONTHLY' ? ` (เดือน ${info.next_round})` : category === 'PROBATION' ? ` (ครั้งที่ ${info.next_round})` : ''}
+                                                                        ยังไม่ได้เริ่ม
+                                                                        {trackKey === 'MONTHLY'
+                                                                            ? ` (เดือน ${info.next_round})`
+                                                                            : trackKey === 'PROBATION'
+                                                                                ? ` (ครั้งที่ ${info.next_round})`
+                                                                                : trackKey === 'ANNUAL_END'
+                                                                                    ? ` (สิ้นปี ${currentYear})`
+                                                                                    : ` (ครึ่งปีแรก ${currentYear})`}
                                                                     </span>
-                                                                    {category === 'MONTHLY' && (
+                                                                    {trackKey === 'MONTHLY' && (
                                                                         <div style={{ fontSize: '10px', marginTop: '2px', opacity: 0.8, color: '#94a3b8' }}>
-                                                                            (เปิดให้ประเมินวันที่ 20 ของทุกเดือน)
+                                                                            {currentMonth === 12
+                                                                                ? '(เปิดให้ประเมินรอบสิ้นปี เดือน 12)'
+                                                                                : '(เปิดให้ประเมินวันที่ 20 ของทุกเดือน)'}
                                                                         </div>
                                                                     )}
                                                                 </>
@@ -208,26 +305,39 @@ export default function SupervisorKPIPage() {
                                                     </div>
 
                                                     <div className={styles.trackActions}>
-                                                        {(!currentEval || isMismatch || currentEval.status === "completed" || currentEval.status === "APPROVED") ? (
-                                                            (!info.is_unlocked) ? (
+                                                        {!currentEval ? (
+                                                            !info.is_unlocked ? (
                                                                 <div className={styles.lockedHint}>
                                                                     เปิด {info.unlock_date ? new Date(info.unlock_date).toLocaleDateString("th-TH") : "-"}
                                                                 </div>
                                                             ) : (
-                                                                <Link 
-                                                                    href={`/team/kpi/define/${emp.emp_id}?category=${category}${category === 'MONTHLY' ? `&round=${currentMonth}&year=${currentYear}` : ''}`} 
-                                                                    className={(currentEval?.status === 'completed' || currentEval?.status === 'APPROVED') ? styles.btnActionDone : styles.btnActionPrimary}
-                                                                >
-                                                                    {(currentEval?.status === 'completed' || currentEval?.status === 'APPROVED') ? <CheckBadgeIcon width={14} /> : <PencilSquareIcon width={14} />}
-                                                                    <span>{(currentEval?.status === 'completed' || currentEval?.status === 'APPROVED') ? 'เสร็จสิ้น' : `เริ่ม${category === 'ANNUAL' ? 'ประเมินปี' : 'เป้าหมาย'}`}</span>
+                                                                <Link href={defineHref} className={styles.btnActionPrimary}>
+                                                                    <PencilSquareIcon width={14} />
+                                                                    <span>{startBtnLabel}</span>
                                                                 </Link>
                                                             )
                                                         ) : currentEval.status === "pending_supervisor" ? (
                                                             <Link href={`/team/kpi/evaluate/${currentEval.id}`} className={styles.btnActionEvaluate}>
                                                                 <CheckBadgeIcon width={14} /> <span>ประเมิน</span>
                                                             </Link>
+                                                        ) : isDone ? (
+                                                            trackKey === 'PROBATION' && info.is_unlocked ? (
+                                                                <Link href={defineHref} className={styles.btnActionPrimary}>
+                                                                    <PencilSquareIcon width={14} />
+                                                                    <span>{startBtnLabel}</span>
+                                                                </Link>
+                                                            ) : (
+                                                                <Link href={defineHref} className={styles.btnActionDone}>
+                                                                    <CheckBadgeIcon width={14} />
+                                                                    <span>เสร็จสิ้น</span>
+                                                                </Link>
+                                                            )
+                                                        ) : isPendingApproval ? (
+                                                            <Link href={defineHref} className={styles.btnActionSecondary}>
+                                                                <EyeIcon width={14} /> <span>ดูข้อมูล</span>
+                                                            </Link>
                                                         ) : (
-                                                            <Link href={`/team/kpi/define/${emp.emp_id}?category=${category}`} className={styles.btnActionSecondary}>
+                                                            <Link href={defineHref} className={styles.btnActionSecondary}>
                                                                 <EyeIcon width={14} /> <span>ดู/แก้</span>
                                                             </Link>
                                                         )}
@@ -235,6 +345,13 @@ export default function SupervisorKPIPage() {
                                                 </div>
                                             );
                                         };
+
+                                        const hasMidYearThisYear = emp.evaluations.some(
+                                            ev =>
+                                                (ev as any).category === 'ANNUAL' &&
+                                                ev.year === currentYear &&
+                                                (!ev.session_name || String(ev.session_name).toLowerCase().includes('mid-year'))
+                                        );
 
                                         return (
                                             <div key={emp.emp_id} className={styles.card} style={{ animationDelay: `${i * 0.05}s` }}>
@@ -287,8 +404,14 @@ export default function SupervisorKPIPage() {
                                                     ) : (
                                                         <>
                                                             {renderTrack('MONTHLY', 'ประเมินผลการทำงานรายเดือน', emp.track_info.monthly)}
+                                                            {(hasMidYearThisYear || currentMonth <= 6) && (
+                                                                <>
+                                                                    <div style={{ borderTop: '1px dashed #f1f5f9', margin: '4px 0' }} />
+                                                                    {renderTrack('ANNUAL_MID', 'ประเมินครึ่งปีแรก (Mid-Year)', emp.track_info.annual)}
+                                                                </>
+                                                            )}
                                                             <div style={{ borderTop: '1px dashed #f1f5f9', margin: '4px 0' }} />
-                                                            {renderTrack('ANNUAL', 'ประเมินปรับเงินเดือน', emp.track_info.annual)}
+                                                            {renderTrack('ANNUAL_END', 'ประเมินสิ้นปี / ปรับเงินเดือน (Year-End)', emp.track_info.annual)}
                                                         </>
                                                     )}
                                                 </div>

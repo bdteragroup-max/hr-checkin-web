@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+    import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifyToken } from "@/lib/jwt";
 import { cookies } from "next/headers";
@@ -21,30 +21,55 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "INVALID_DATA" }, { status: 400 });
         }
 
-        // Validate total weight (should be 100)
-        const totalWeight = items.reduce((sum, item) => sum + Number(item.weight), 0);
+        // Validate total weight (Part 1 KPI items should sum to 100)
+        const kpiOnlyItems = items.filter((it: any) => !it.section || it.section === "KPI");
+        const totalWeight = kpiOnlyItems.reduce((sum: number, item: any) => sum + Number(item.weight), 0);
         if (Math.abs(totalWeight - 100) > 0.01) {
             return NextResponse.json({ error: "TOTAL_WEIGHT_MUST_BE_100" }, { status: 400 });
         }
 
         const currentCategory = category || "PROBATION";
-        const currentYear = year || new Date().getFullYear();
-        const currentRound = evaluation_no ? Number(evaluation_no) : (currentCategory === "MONTHLY" ? new Date().getMonth() + 1 : undefined);
+        const currentYear = year ? Number(year) : new Date().getFullYear();
+        const isYearEndAnnual =
+            currentCategory === "ANNUAL" &&
+            String(session_name || "").toLowerCase().includes("year-end");
+        const resolvedSessionName =
+            currentCategory === "ANNUAL"
+                ? (isYearEndAnnual ? "Year-End Assessment" : (session_name || "Mid-Year Assessment"))
+                : (session_name || null);
+        const currentRound =
+            currentCategory === "ANNUAL"
+                ? (isYearEndAnnual ? 2 : 1)
+                : (evaluation_no ? Number(evaluation_no) : (currentCategory === "MONTHLY" ? new Date().getMonth() + 1 : undefined));
 
-        // Check if there's an ongoing evaluation for THIS category/year/round
+        // Check if there's an existing evaluation for THIS exact category/year/session(or round)
         const existing = await prisma.kpi_evaluations.findFirst({
-            where: {
-                emp_id,
-                status: { not: "completed" },
-                category: currentCategory,
-                year: currentYear,
-                ...(currentRound ? { evaluation_no: currentRound } : {})
-            }
+            where:
+                currentCategory === "ANNUAL"
+                    ? {
+                        emp_id,
+                        category: "ANNUAL",
+                        year: currentYear,
+                        ...(isYearEndAnnual
+                            ? { session_name: { contains: "Year-End", mode: "insensitive" } }
+                            : {
+                                OR: [
+                                    { session_name: null },
+                                    { session_name: { contains: "Mid-Year", mode: "insensitive" } }
+                                ]
+                            })
+                    }
+                    : {
+                        emp_id,
+                        status: { notIn: ["completed", "APPROVED"] },
+                        category: currentCategory,
+                        year: currentYear,
+                        ...(currentRound ? { evaluation_no: currentRound } : {})
+                    }
         });
 
         if (existing) {
-            // Update existing draft ? 
-            // For now, let's allow updating if it is still in draft or pending_employee
+            // Allow updating if it is still in draft or pending_employee
             if (existing.status !== "draft" && existing.status !== "pending_employee") {
                  return NextResponse.json({ error: "CANNOT_UPDATE_ONGOING_EVALUATION" }, { status: 400 });
             }
@@ -56,7 +81,8 @@ export async function POST(req: Request) {
                     data: {
                         period_start: period_start ? new Date(period_start) : null,
                         period_end: period_end ? new Date(period_end) : null,
-                        session_name: session_name || existing.session_name,
+                        session_name: resolvedSessionName || existing.session_name,
+                        evaluation_no: currentRound || existing.evaluation_no,
                         status: "pending_employee",
                         items: {
                             create: items.map(it => ({
@@ -95,20 +121,16 @@ export async function POST(req: Request) {
             return NextResponse.json({ ok: true, id: existing.id });
         }
 
-        let nextNo = evaluation_no;
+        let nextNo = currentRound;
         if (!nextNo) {
-            if (currentCategory === "MONTHLY") {
-                nextNo = new Date().getMonth() + 1;
-            } else {
-                const lastEval = await prisma.kpi_evaluations.findFirst({
-                    where: { 
-                        emp_id,
-                        category: currentCategory 
-                    },
-                    orderBy: { evaluation_no: "desc" }
-                });
-                nextNo = (lastEval?.evaluation_no || 0) + 1;
-            }
+            const lastEval = await prisma.kpi_evaluations.findFirst({
+                where: { 
+                    emp_id,
+                    category: currentCategory 
+                },
+                orderBy: { evaluation_no: "desc" }
+            });
+            nextNo = (lastEval?.evaluation_no || 0) + 1;
         }
 
         const newEval = await prisma.kpi_evaluations.create({
@@ -118,7 +140,7 @@ export async function POST(req: Request) {
                 evaluation_no: nextNo,
                 category: currentCategory,
                 year: currentYear,
-                session_name: session_name || null,
+                session_name: resolvedSessionName,
                 period_start: period_start ? new Date(period_start) : null,
                 period_end: period_end ? new Date(period_end) : null,
                 status: "pending_employee",

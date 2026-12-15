@@ -3,7 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { verifyToken } from "@/lib/jwt";
 import { cookies } from "next/headers";
 
-export const runtime = "nodejs"; // Rebuild trigger
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
     const token = (await cookies()).get("token")?.value;
@@ -14,15 +15,25 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         const supervisorId = decoded.emp_id;
         const { id: targetEmpId } = await params;
 
-        // Verify if the requester is the supervisor of this employee
+        const isCoEval = (
+            ((await prisma.$queryRawUnsafe(
+                `SELECT 1 FROM employee_co_evaluators WHERE employee_id = $1 AND evaluator_id = $2 LIMIT 1;`,
+                targetEmpId,
+                supervisorId
+            ).catch(() => [])) as any[]) || []
+        ).length > 0;
+
+        // Verify if the requester is the supervisor or co-evaluator of this employee
         const employeeResult = await (prisma as any).employees.findFirst({
-            where: {
-                emp_id: targetEmpId,
-                OR: [
-                    { supervisor_id: supervisorId },
-                    { secondary_supervisor_id: supervisorId }
-                ]
-            },
+            where: isCoEval
+                ? { emp_id: targetEmpId }
+                : {
+                    emp_id: targetEmpId,
+                    OR: [
+                        { supervisor_id: supervisorId },
+                        { secondary_supervisor_id: supervisorId }
+                    ]
+                },
             select: {
                 emp_id: true,
                 name: true,

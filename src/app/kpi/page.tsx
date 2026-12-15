@@ -33,11 +33,16 @@ export default function EmployeeKPIPage() {
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        fetch("/api/kpi")
-            .then(r => r.json())
-            .then(data => {
-                if (data.ok) setList(data.list);
+        fetch("/api/kpi", { cache: "no-store" })
+            .then(async r => {
+                const ct = r.headers.get("content-type") || "";
+                if (!r.ok || !ct.includes("application/json")) return null;
+                return r.json();
             })
+            .then(data => {
+                if (data?.ok && Array.isArray(data.list)) setList(data.list);
+            })
+            .catch(() => { })
             .finally(() => setLoading(false));
     }, []);
 
@@ -45,6 +50,9 @@ export default function EmployeeKPIPage() {
         switch (status) {
             case "pending_employee": return { label: "รอยืนยัน / ประเมินตนเอง", color: "#f59e0b", icon: <PencilSquareIcon width={14} /> };
             case "pending_supervisor": return { label: "รอหัวหน้าประเมิน", color: "#3b82f6", icon: <EyeIcon width={14} /> };
+            case "PENDING_APPROVAL":
+            case "pending_approval": return { label: "รออนุมัติ", color: "#8b5cf6", icon: <CheckBadgeIcon width={14} /> };
+            case "APPROVED":
             case "completed": return { label: "ประเมินเสร็จสิ้น", color: "#10b981", icon: <CheckBadgeIcon width={14} /> };
             default: return { label: status, color: "#94a3b8", icon: null };
         }
@@ -147,7 +155,7 @@ export default function EmployeeKPIPage() {
                                         </div>
                                     </div>
 
-                                    {evalData.status === "completed" && (
+                                    {(evalData.status === "completed" || evalData.status === "APPROVED") && (
                                         <div className={styles.resultGrid}>
                                             <div className={styles.resultBox}>
                                                 <div className={styles.resultLabel}>คะแนนเฉลี่ย</div>

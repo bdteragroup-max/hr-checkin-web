@@ -72,8 +72,13 @@ export default function AppShell({ children }: { children: ReactNode }) {
     useEffect(() => {
         if (pathname === "/" || pathname?.startsWith("/admin") || pathname === "/reset-pin") return;
         fetch("/api/me")
-            .then(r => r.json())
+            .then(async r => {
+                const ct = r.headers.get("content-type") || "";
+                if (!r.ok || !ct.includes("application/json")) return null;
+                return r.json();
+            })
             .then(d => {
+                if (!d) return;
                 setIsSupervisor(!!d?.is_supervisor);
                 setCanClaimDepreciation(!!d?.can_claim_depreciation);
                 setBaseSalary(Number(d?.base_salary) || 0);
@@ -87,9 +92,13 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
         // Fetch KPI stats
         fetch("/api/kpi/stats")
-            .then(r => r.json())
+            .then(async r => {
+                const ct = r.headers.get("content-type") || "";
+                if (!r.ok || !ct.includes("application/json")) return null;
+                return r.json();
+            })
             .then(d => {
-                if (d.ok) {
+                if (d?.ok) {
                     setKpiStats({
                         myKpiAlerts: d.myKpiAlerts || 0,
                         teamKpiAlerts: d.teamKpiAlerts || 0,

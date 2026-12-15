@@ -24,6 +24,7 @@ const interThaiLooped = localFont({
   ],
   variable: "--font-inter-thai",
   display: "swap",
+  preload: false,
 });
 
 export const metadata: Metadata = {

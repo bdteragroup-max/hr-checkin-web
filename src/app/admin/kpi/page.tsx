@@ -116,7 +116,15 @@ export default function AdminKPIPage() {
 
         if (evalData.category === 'ANNUAL') {
             try {
-                const aRes = await fetch(`/api/team/kpi/attendance?emp_id=${evalData.emp_id}&start=${evalData.period_start}&end=${evalData.period_end}`);
+                const yr = Number(evalData.year) || new Date().getFullYear();
+                const isYearEnd = String(evalData.session_name || "").toLowerCase().includes("year-end");
+                const pStart = evalData.period_start
+                    ? String(evalData.period_start).slice(0, 10)
+                    : (isYearEnd ? `${yr}-07-01` : `${yr}-01-01`);
+                const pEnd = evalData.period_end
+                    ? String(evalData.period_end).slice(0, 10)
+                    : (isYearEnd ? `${yr}-12-31` : `${yr}-06-30`);
+                const aRes = await fetch(`/api/team/kpi/attendance?emp_id=${evalData.emp_id}&start=${pStart}&end=${pEnd}`, { cache: "no-store" });
                 if (aRes.ok) {
                     const aData = await aRes.json();
                     setAttendance(aData.stats);
@@ -437,15 +445,18 @@ export default function AdminKPIPage() {
                                                                 <td>
                                                                     <div style={{ fontWeight: 700, fontSize: 13 }}>{it.objective}</div>
                                                                     <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>{it.indicator}</div>
-                                                                    {(it.objective.includes("มาสาย") || it.objective.includes("ลาป่วย") || it.objective.includes("ลากิจ")) && attendance && (
-                                                                        <div style={{ fontSize: 10, color: '#D93025', fontWeight: 800, marginTop: 4, background: '#FEF2F2', display: 'inline-block', padding: '2px 6px', borderRadius: 4 }}>
-                                                                            สถิติ: {
-                                                                                it.objective.includes("มาสาย") ? `${attendance.latenessCount} ครั้ง` :
-                                                                                it.objective.includes("ลาป่วย") ? `${attendance.sickLeaveCount} วัน` :
-                                                                                it.objective.includes("ลากิจ") ? `${attendance.personalLeaveCount} วัน` : ""
-                                                                            }
-                                                                        </div>
-                                                                    )}
+                                                                    {(it.objective.includes("มาสาย") || it.objective.includes("ลาป่วย") || it.objective.includes("ลากิจ")) && attendance && (() => {
+                                                                        const isLate = it.objective.includes("มาสาย");
+                                                                        const isSick = it.objective.includes("ลาป่วย");
+                                                                        const totalCnt = isLate ? attendance.latenessCount : isSick ? attendance.sickLeaveCount : attendance.personalLeaveCount;
+                                                                        const hsCnt = isLate ? attendance.hsLatenessCount : isSick ? attendance.hsSickLeaveCount : attendance.hsPersonalLeaveCount;
+                                                                        const localCnt = isLate ? attendance.localLatenessCount : isSick ? attendance.localSickLeaveCount : attendance.localPersonalLeaveCount;
+                                                                        return (
+                                                                            <div style={{ fontSize: 10, color: '#D93025', fontWeight: 800, marginTop: 4, background: '#FEF2F2', display: 'inline-block', padding: '3px 8px', borderRadius: 4 }}>
+                                                                                สถิติรวม: {totalCnt} ครั้ง (HumanSoft API: {hsCnt ?? 0} | ระบบเว็บ: {localCnt ?? 0})
+                                                                            </div>
+                                                                        );
+                                                                    })()}
                                                                 </td>
                                                                 <td style={{ textAlign: 'center' }}>
                                                                     {isEditMode ? (
