@@ -56,6 +56,7 @@ export async function GET(req: Request) {
 
         const formattedReports = rows.map(r => ({
             ...r,
+            deducted_amount: r.deducted_amount != null ? Number(r.deducted_amount) : null,
             period_month: derivePeriodMonthFromRow(r),
             items: normalizeReportItems(r),
             employee: empMap.get(r.emp_id) || { emp_id: r.emp_id, name: r.emp_id },
@@ -113,6 +114,7 @@ export async function POST(request: Request) {
                 const periodMonth = derivePeriodMonthFromRow(existing);
                 const items = normalizeReportItems(existing);
                 const summary = buildCombinedSummaryFromItems(items, periodMonth);
+                const deductedAmount = existing.deducted_amount != null ? Number(existing.deducted_amount) : null;
                 await sendMissingCheckinReportNotification({
                     id: existing.id,
                     docNo: existing.doc_no,
@@ -121,6 +123,7 @@ export async function POST(request: Request) {
                     checkInTime: summary.firstIn,
                     checkOutTime: summary.firstOut,
                     timeSummaryLabel: summary.timeLabel,
+                    deductedAmount,
                     workDetails: summary.combinedDetails,
                     evidenceUrls: existing.evidence_urls,
                     status,

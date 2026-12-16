@@ -345,22 +345,23 @@ export default function AdminMissingCheckinReportsPage() {
                             กำลังโหลดข้อมูล...
                         </div>
                     ) : (
-                        <table className={styles.table} style={{ tableLayout: "fixed", width: "100%", minWidth: 980 }}>
+                        <table className={styles.table} style={{ tableLayout: "fixed", width: "100%", minWidth: 1060 }}>
                             <thead>
                                 <tr>
-                                    <th style={{ width: "13%", textAlign: "center" }}>เลขที่รายการ</th>
-                                    <th style={{ width: "18%", textAlign: "left" }}>พนักงาน</th>
-                                    <th style={{ width: "14%", textAlign: "center" }}>ประจำรอบเดือน</th>
-                                    <th style={{ width: "26%", textAlign: "left" }}>รายการวันที่ไม่ได้ลงเวลา & รายละเอียดงาน</th>
-                                    <th style={{ width: "11%", textAlign: "center" }}>หลักฐานการทำงาน</th>
-                                    <th style={{ width: "10%", textAlign: "center" }}>สถานะ</th>
-                                    <th style={{ width: "8%", textAlign: "center" }}>จัดการ</th>
+                                    <th style={{ width: "12%", textAlign: "center" }}>เลขที่รายการ</th>
+                                    <th style={{ width: "16%", textAlign: "left" }}>พนักงาน</th>
+                                    <th style={{ width: "12%", textAlign: "center" }}>ประจำรอบเดือน</th>
+                                    <th style={{ width: "11%", textAlign: "right" }}>ยอดเงินที่ถูกหัก</th>
+                                    <th style={{ width: "23%", textAlign: "left" }}>รายการวันที่ไม่ได้ลงเวลา & รายละเอียดงาน</th>
+                                    <th style={{ width: "10%", textAlign: "center" }}>หลักฐานการทำงาน</th>
+                                    <th style={{ width: "9%", textAlign: "center" }}>สถานะ</th>
+                                    <th style={{ width: "7%", textAlign: "center" }}>จัดการ</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {filteredReports.length === 0 ? (
                                     <tr>
-                                        <td colSpan={7} style={{ textAlign: "center", padding: 60, color: "var(--text4)" }}>
+                                        <td colSpan={8} style={{ textAlign: "center", padding: 60, color: "var(--text4)" }}>
                                             ไม่พบรายการคำร้องขอเงินคืน (ลงเวลาไม่ครบ)
                                         </td>
                                     </tr>
@@ -412,6 +413,13 @@ export default function AdminMissingCheckinReportsPage() {
                                                             รวม {items.length} วัน
                                                         </span>
                                                     </div>
+                                                </td>
+
+                                                {/* 3.5 ยอดเงินที่ถูกหัก */}
+                                                <td style={{ textAlign: "right", verticalAlign: "middle", fontWeight: 800, color: "#dc2626", whiteSpace: "nowrap" }}>
+                                                    {r.deducted_amount != null && Number(r.deducted_amount) > 0
+                                                        ? `฿${Number(r.deducted_amount).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                                        : <span style={{ color: "var(--text4)", fontWeight: 600 }}>-</span>}
                                                 </td>
 
                                                 {/* 4. รายการวันที่ไม่ได้ลงเวลา & รายละเอียดงาน (จัดสมมาตรรายวัน) */}

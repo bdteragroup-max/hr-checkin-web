@@ -1074,6 +1074,7 @@ export async function POST(req: Request) {
                         const items = normalizeReportItems(report);
                         const summary = buildCombinedSummaryFromItems(items, periodMonth);
                         const dateStr = summary.workDateLabel;
+                        const deductedAmount = report.deducted_amount != null ? Number(report.deducted_amount) : null;
                         const approverName = approverEmp?.name || (isHr ? "HR_LINE" : "SUPERVISOR_LINE");
 
                         if (action === "approve_missing_checkin") {
@@ -1117,6 +1118,7 @@ export async function POST(req: Request) {
                                 checkInTime: summary.firstIn,
                                 checkOutTime: summary.firstOut,
                                 timeSummaryLabel: summary.timeLabel,
+                                deductedAmount,
                                 workDetails: summary.combinedDetails,
                                 evidenceUrls: report.evidence_urls,
                                 status: nextStatus,
@@ -1134,6 +1136,7 @@ export async function POST(req: Request) {
                                     checkInTime: summary.firstIn,
                                     checkOutTime: summary.firstOut,
                                     timeSummaryLabel: summary.timeLabel,
+                                    deductedAmount,
                                     workDetails: summary.combinedDetails,
                                     evidenceUrls: report.evidence_urls,
                                     status: nextStatus,
@@ -1151,6 +1154,7 @@ export async function POST(req: Request) {
                                     checkInTime: summary.firstIn,
                                     checkOutTime: summary.firstOut,
                                     timeSummaryLabel: summary.timeLabel,
+                                    deductedAmount,
                                     workDetails: summary.combinedDetails,
                                     evidenceUrls: report.evidence_urls,
                                     status: "pending_hr"
@@ -1193,6 +1197,7 @@ export async function POST(req: Request) {
                                 checkInTime: summary.firstIn,
                                 checkOutTime: summary.firstOut,
                                 timeSummaryLabel: summary.timeLabel,
+                                deductedAmount,
                                 workDetails: summary.combinedDetails,
                                 evidenceUrls: report.evidence_urls,
                                 status: "rejected",
@@ -1210,6 +1215,7 @@ export async function POST(req: Request) {
                                     checkInTime: summary.firstIn,
                                     checkOutTime: summary.firstOut,
                                     timeSummaryLabel: summary.timeLabel,
+                                    deductedAmount,
                                     workDetails: summary.combinedDetails,
                                     evidenceUrls: report.evidence_urls,
                                     status: "rejected",

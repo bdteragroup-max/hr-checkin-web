@@ -3714,6 +3714,7 @@ export async function sendMissingCheckinReportNotification(data: {
   checkInTime: string;
   checkOutTime: string;
   timeSummaryLabel?: string;
+  deductedAmount?: number | null;
   workDetails: string;
   evidenceUrls: string;
   status: string; // pending_supervisor, pending_hr, approved, rejected
@@ -3865,7 +3866,26 @@ export async function sendMissingCheckinReportNotification(data: {
                 { type: "text", text: "สรุปรายการ:", color: "#6b7280", size: "sm", flex: 4 },
                 { type: "text", text: data.timeSummaryLabel || `${data.checkInTime} - ${data.checkOutTime}`, color: "#111827", weight: "bold", size: "sm", flex: 8, wrap: true }
               ]
-            }
+            },
+            ...(data.deductedAmount != null && Number(data.deductedAmount) > 0 ? [
+              {
+                type: "box",
+                layout: "horizontal",
+                alignItems: "center",
+                contents: [
+                  { type: "text", text: "ยอดเงินถูกหัก:", color: "#6b7280", size: "sm", flex: 4 },
+                  {
+                    type: "text",
+                    text: `${Number(data.deductedAmount).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} บาท`,
+                    color: "#dc2626",
+                    weight: "bold",
+                    size: "sm",
+                    flex: 8,
+                    wrap: true
+                  }
+                ]
+              }
+            ] : [])
           ]
         },
         { type: "separator", color: "#e5e7eb" },

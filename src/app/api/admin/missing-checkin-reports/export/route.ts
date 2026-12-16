@@ -132,6 +132,7 @@ export async function GET(req: Request) {
             { header: "ชื่อ-นามสกุล", key: "emp_name", width: 28 },
             { header: "แผนก", key: "department", width: 22 },
             { header: "ตำแหน่ง", key: "position", width: 24 },
+            { header: "ยอดเงินที่ถูกหักรวมในเอกสาร (บาท)", key: "deducted_amount", width: 22 },
             { header: "วันที่ไม่ได้ลงเวลา (วว/ดด/ปปปป)", key: "work_date_dmy", width: 24 },
             { header: "เวลาเข้างาน", key: "check_in_time", width: 14 },
             { header: "เวลาออกงาน", key: "check_out_time", width: 14 },
@@ -169,6 +170,7 @@ export async function GET(req: Request) {
                     emp_name: emp?.displayName || r.emp_id,
                     department: emp?.departments?.name || "-",
                     position: emp?.job_positions?.title || "-",
+                    deducted_amount: r.deducted_amount != null ? Number(r.deducted_amount) : null,
                     work_date_dmy: formatDateDMYThai(it.work_date),
                     check_in_time: it.check_in_time,
                     check_out_time: it.check_out_time,
@@ -184,9 +186,12 @@ export async function GET(req: Request) {
 
                 row.eachCell((cell, colNumber) => {
                     cell.border = thinBorder;
+                    if (colNumber === 7 && typeof cell.value === "number") {
+                        cell.numFmt = "#,##0.00";
+                    }
                     cell.alignment = {
                         vertical: "middle",
-                        horizontal: [1, 2, 3, 7, 8, 9, 11, 17].includes(colNumber) ? "center" : "left",
+                        horizontal: colNumber === 7 ? "right" : [1, 2, 3, 8, 9, 10, 12, 18].includes(colNumber) ? "center" : "left",
                         wrapText: true
                     };
                 });
@@ -206,6 +211,7 @@ export async function GET(req: Request) {
             { header: "รหัสพนักงาน", key: "emp_id", width: 14 },
             { header: "ชื่อ-นามสกุล", key: "emp_name", width: 28 },
             { header: "แผนก", key: "department", width: 22 },
+            { header: "ยอดเงินที่ถูกหัก (บาท)", key: "deducted_amount", width: 20 },
             { header: "จำนวนวันที่แจ้ง (วัน)", key: "days_count", width: 18 },
             { header: "วันที่ไม่ได้ลงเวลาทั้งหมด", key: "all_dates", width: 32 },
             { header: "รายละเอียดรวม", key: "work_details", width: 50 },
@@ -239,6 +245,7 @@ export async function GET(req: Request) {
                 emp_id: r.emp_id,
                 emp_name: emp?.displayName || r.emp_id,
                 department: emp?.departments?.name || "-",
+                deducted_amount: r.deducted_amount != null ? Number(r.deducted_amount) : null,
                 days_count: items.length,
                 all_dates: items.map(it => `${formatDateDMYThai(it.work_date)} (${it.check_in_time}-${it.check_out_time})`).join("\n"),
                 work_details: r.work_details,
@@ -252,9 +259,12 @@ export async function GET(req: Request) {
 
             row.eachCell((cell, colNumber) => {
                 cell.border = thinBorder;
+                if (colNumber === 6 && typeof cell.value === "number") {
+                    cell.numFmt = "#,##0.00";
+                }
                 cell.alignment = {
                     vertical: "middle",
-                    horizontal: [1, 2, 3, 6, 9, 11, 13].includes(colNumber) ? "center" : "left",
+                    horizontal: colNumber === 6 ? "right" : [1, 2, 3, 7, 10, 12, 14].includes(colNumber) ? "center" : "left",
                     wrapText: true
                 };
             });

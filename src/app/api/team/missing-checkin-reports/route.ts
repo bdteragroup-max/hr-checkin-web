@@ -65,6 +65,7 @@ export async function GET() {
             const emp = subMap.get(r.emp_id);
             return {
                 ...r,
+                deducted_amount: r.deducted_amount != null ? Number(r.deducted_amount) : null,
                 period_month: derivePeriodMonthFromRow(r),
                 items: normalizeReportItems(r),
                 employee: emp
@@ -151,6 +152,7 @@ export async function POST(request: Request) {
             const periodMonth = derivePeriodMonthFromRow(existing);
             const items = normalizeReportItems(existing);
             const summary = buildCombinedSummaryFromItems(items, periodMonth);
+            const deductedAmount = existing.deducted_amount != null ? Number(existing.deducted_amount) : null;
 
             // Also send confirmation to the supervisor's LINE when approved/rejected from Web UI
             const supEmp = await prisma.employees.findUnique({
@@ -169,6 +171,7 @@ export async function POST(request: Request) {
                     checkInTime: summary.firstIn,
                     checkOutTime: summary.firstOut,
                     timeSummaryLabel: summary.timeLabel,
+                    deductedAmount,
                     workDetails: summary.combinedDetails,
                     evidenceUrls: existing.evidence_urls,
                     status: updateStatus,
@@ -187,6 +190,7 @@ export async function POST(request: Request) {
                     checkInTime: summary.firstIn,
                     checkOutTime: summary.firstOut,
                     timeSummaryLabel: summary.timeLabel,
+                    deductedAmount,
                     workDetails: summary.combinedDetails,
                     evidenceUrls: existing.evidence_urls,
                     status: updateStatus,
@@ -206,6 +210,7 @@ export async function POST(request: Request) {
                         checkInTime: summary.firstIn,
                         checkOutTime: summary.firstOut,
                         timeSummaryLabel: summary.timeLabel,
+                        deductedAmount,
                         workDetails: summary.combinedDetails,
                         evidenceUrls: existing.evidence_urls,
                         status: "pending_hr",

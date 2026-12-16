@@ -165,6 +165,9 @@ async function ensureTableExists() {
         await prisma.$executeRawUnsafe(`
             ALTER TABLE "missing_checkin_reports" ADD COLUMN IF NOT EXISTS "report_items" TEXT;
         `);
+        await prisma.$executeRawUnsafe(`
+            ALTER TABLE "missing_checkin_reports" ADD COLUMN IF NOT EXISTS "deducted_amount" NUMERIC(12, 2);
+        `);
     } catch (e) {
         console.error("ensureTableExists warning:", e);
     }
@@ -225,6 +228,7 @@ export async function GET() {
 
         const formattedList = (rows || []).map(r => ({
             ...r,
+            deducted_amount: r.deducted_amount != null ? Number(r.deducted_amount) : null,
             period_month: derivePeriodMonthFromRow(r),
             items: normalizeReportItems(r)
         }));
@@ -272,6 +276,15 @@ export async function POST(request: Request) {
         }
 
         const evidence_urls = String(body.evidence_urls || "").trim();
+        const rawDeducted = body.deducted_amount;
+        const deductedAmount =
+            rawDeducted !== undefined && rawDeducted !== null && String(rawDeducted).trim() !== ""
+                ? Number(String(rawDeducted).replace(/,/g, ""))
+                : null;
+
+        if (deductedAmount === null || !Number.isFinite(deductedAmount) || deductedAmount <= 0) {
+            return NextResponse.json({ ok: false, error: "กรุณาระบุยอดเงินที่ถูกหัก (บาท) ให้ถูกต้อง" }, { status: 400 });
+        }
 
         if (rawItems.length === 0 || !evidence_urls) {
             return NextResponse.json({ ok: false, error: "กรุณาระบุรายการวันที่ไม่ได้ลงเวลาและแนบหลักฐานให้ครบถ้วน" }, { status: 400 });
@@ -328,13 +341,14 @@ export async function POST(request: Request) {
 
         await prisma.$executeRawUnsafe(
             `INSERT INTO "missing_checkin_reports"
-             ("id", "doc_no", "emp_id", "period_month", "report_items", "work_date", "check_in_time", "check_out_time", "work_details", "evidence_urls", "status", "supervisor_id", "created_at", "updated_at")
-             VALUES ($1, $2, $3, $4, $5, $6::date, $7, $8, $9, $10, $11, $12, NOW(), NOW())`,
+             ("id", "doc_no", "emp_id", "period_month", "report_items", "deducted_amount", "work_date", "check_in_time", "check_out_time", "work_details", "evidence_urls", "status", "supervisor_id", "created_at", "updated_at")
+             VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8, $9, $10, $11, $12, $13, NOW(), NOW())`,
             id,
             docNo,
             user.emp_id,
             periodMonth,
             reportItemsJson,
+            deductedAmount,
             summary.firstDate,
             summary.firstIn,
             summary.firstOut,
@@ -349,6 +363,7 @@ export async function POST(request: Request) {
             doc_no: docNo,
             emp_id: user.emp_id,
             period_month: periodMonth,
+            deducted_amount: deductedAmount,
             items: summary.sortedItems,
             work_date: summary.firstDate,
             check_in_time: summary.firstIn,
@@ -378,6 +393,7 @@ export async function POST(request: Request) {
                     checkInTime: summary.firstIn,
                     checkOutTime: summary.firstOut,
                     timeSummaryLabel: summary.timeLabel,
+                    deductedAmount,
                     workDetails: summary.combinedDetails,
                     evidenceUrls: evidence_urls,
                     status: "pending_supervisor"
@@ -392,6 +408,7 @@ export async function POST(request: Request) {
                     checkInTime: summary.firstIn,
                     checkOutTime: summary.firstOut,
                     timeSummaryLabel: summary.timeLabel,
+                    deductedAmount,
                     workDetails: summary.combinedDetails,
                     evidenceUrls: evidence_urls,
                     status: "pending_hr"
@@ -407,6 +424,7 @@ export async function POST(request: Request) {
                     checkInTime: summary.firstIn,
                     checkOutTime: summary.firstOut,
                     timeSummaryLabel: summary.timeLabel,
+                    deductedAmount,
                     workDetails: summary.combinedDetails,
                     evidenceUrls: evidence_urls,
                     status: initialStatus,
@@ -487,6 +505,16 @@ export async function PUT(request: Request) {
             }
         }
 
+        const rawDeducted = body.deducted_amount;
+        const deductedAmount =
+            rawDeducted !== undefined && rawDeducted !== null && String(rawDeducted).trim() !== ""
+                ? Number(String(rawDeducted).replace(/,/g, ""))
+                : (existing.deducted_amount != null ? Number(existing.deducted_amount) : null);
+
+        if (deductedAmount === null || !Number.isFinite(deductedAmount) || deductedAmount <= 0) {
+            return NextResponse.json({ ok: false, error: "กรุณาระบุยอดเงินที่ถูกหัก (บาท) ให้ถูกต้อง" }, { status: 400 });
+        }
+
         const summary = buildCombinedSummaryFromItems(rawItems, periodMonth);
         const reportItemsJson = JSON.stringify(summary.sortedItems);
 
@@ -494,15 +522,17 @@ export async function PUT(request: Request) {
             `UPDATE "missing_checkin_reports"
              SET "period_month" = $1,
                  "report_items" = $2,
-                 "work_date" = $3::date,
-                 "check_in_time" = $4,
-                 "check_out_time" = $5,
-                 "work_details" = $6,
-                 "evidence_urls" = $7,
+                 "deducted_amount" = $3,
+                 "work_date" = $4::date,
+                 "check_in_time" = $5,
+                 "check_out_time" = $6,
+                 "work_details" = $7,
+                 "evidence_urls" = $8,
                  "updated_at" = NOW()
-             WHERE "id" = $8 AND "emp_id" = $9`,
+             WHERE "id" = $9 AND "emp_id" = $10`,
             periodMonth,
             reportItemsJson,
+            deductedAmount,
             summary.firstDate,
             summary.firstIn,
             summary.firstOut,

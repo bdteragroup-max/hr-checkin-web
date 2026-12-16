@@ -185,6 +185,13 @@ export default function TeamMissingCheckinReportsPage() {
                                             {Array.isArray(r.items) && r.items.length > 0 ? ` (รวม ${r.items.length} วัน)` : ""}
                                         </span>
 
+                                        <span className={styles.kvKey}>ยอดเงินที่ถูกหัก:</span>
+                                        <span className={styles.kvValBold} style={{ color: "#dc2626" }}>
+                                            {r.deducted_amount != null && Number(r.deducted_amount) > 0
+                                                ? `฿${Number(r.deducted_amount).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} บาท`
+                                                : "-"}
+                                        </span>
+
                                         <span className={styles.kvKey}>รายการวันที่แจ้ง:</span>
                                         <div className={styles.kvVal} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                                             {(Array.isArray(r.items) && r.items.length > 0 ? r.items : [{

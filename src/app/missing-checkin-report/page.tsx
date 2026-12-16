@@ -426,7 +426,7 @@ export default function MissingCheckinReportPage() {
 
     const DRAFT_STORAGE_KEY = "missing_checkin_draft_v1";
 
-    function redirectToLogin(saveDraftData?: { periodMonth: string; dayItems: DayItemDraft[] }) {
+    function redirectToLogin(saveDraftData?: { periodMonth: string; deductedAmount: string; dayItems: DayItemDraft[] }) {
         try {
             if (saveDraftData && typeof window !== "undefined") {
                 window.sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(saveDraftData));
@@ -471,6 +471,7 @@ export default function MissingCheckinReportPage() {
 
     // Form states (1 submission per month containing multiple day items)
     const [periodMonth, setPeriodMonth] = useState<string>(defaultMonthStr);
+    const [deductedAmount, setDeductedAmount] = useState<string>("");
     const [dayItems, setDayItems] = useState<DayItemDraft[]>([createEmptyDayItem()]);
     const [evidenceFiles, setEvidenceFiles] = useState<File[]>([]);
 
@@ -484,6 +485,7 @@ export default function MissingCheckinReportPage() {
                 window.sessionStorage.removeItem(DRAFT_STORAGE_KEY);
                 const parsed = JSON.parse(raw);
                 if (parsed?.periodMonth) setPeriodMonth(parsed.periodMonth);
+                if (typeof parsed?.deductedAmount === "string") setDeductedAmount(parsed.deductedAmount);
                 if (Array.isArray(parsed?.dayItems) && parsed.dayItems.length > 0) {
                     setDayItems(parsed.dayItems);
                 }
@@ -525,6 +527,11 @@ export default function MissingCheckinReportPage() {
     function startEdit(item: any) {
         setEditingReport(item);
         setPeriodMonth(item.period_month || apiDefaultPeriodMonth);
+        setDeductedAmount(
+            item.deducted_amount != null && Number(item.deducted_amount) > 0
+                ? String(Number(item.deducted_amount))
+                : ""
+        );
 
         const rawItems = Array.isArray(item.items) && item.items.length > 0
             ? item.items
@@ -559,6 +566,7 @@ export default function MissingCheckinReportPage() {
     function cancelEdit() {
         setEditingReport(null);
         setPeriodMonth(apiDefaultPeriodMonth);
+        setDeductedAmount("");
         setDayItems([createEmptyDayItem()]);
         setExistingEvidenceUrls("");
         setEvidenceFiles([]);
@@ -652,7 +660,7 @@ export default function MissingCheckinReportPage() {
                 body: JSON.stringify({ fileType: file.type, prefix })
             });
             if (signRes.status === 401) {
-                redirectToLogin({ periodMonth, dayItems });
+                redirectToLogin({ periodMonth, deductedAmount, dayItems });
                 throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง (บันทึกข้อมูลที่กรอกไว้ชั่วคราวแล้ว)");
             }
             if (signRes.ok) {
@@ -687,7 +695,7 @@ export default function MissingCheckinReportPage() {
             body: formData
         });
         if (r.status === 401) {
-            redirectToLogin({ periodMonth, dayItems });
+            redirectToLogin({ periodMonth, deductedAmount, dayItems });
             throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง (บันทึกข้อมูลที่กรอกไว้ชั่วคราวแล้ว)");
         }
         if (r.status === 413) {
@@ -699,7 +707,7 @@ export default function MissingCheckinReportPage() {
                 body: JSON.stringify({ fileType: file.type, prefix })
             });
             if (signRes.status === 401) {
-                redirectToLogin({ periodMonth, dayItems });
+                redirectToLogin({ periodMonth, deductedAmount, dayItems });
                 throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง (บันทึกข้อมูลที่กรอกไว้ชั่วคราวแล้ว)");
             }
             const signData = await signRes.json().catch(() => ({}));
@@ -730,6 +738,11 @@ export default function MissingCheckinReportPage() {
 
         if (!periodMonth) {
             return setMsg({ text: "กรุณาเลือกรอบเดือนที่ต้องการแจ้งรายงาน", type: "bad" });
+        }
+
+        const parsedDeducted = Number(String(deductedAmount || "").replace(/,/g, "").trim());
+        if (!deductedAmount.trim() || !Number.isFinite(parsedDeducted) || parsedDeducted <= 0) {
+            return setMsg({ text: "กรุณาระบุยอดเงินที่ถูกหักไป (บาท) ให้ถูกต้อง", type: "bad" });
         }
 
         if (!editingReport && existingReportForMonth) {
@@ -783,12 +796,13 @@ export default function MissingCheckinReportPage() {
                     body: JSON.stringify({
                         id: editingReport.id,
                         period_month: periodMonth,
+                        deducted_amount: parsedDeducted,
                         items: formattedItems,
                         evidence_urls: finalEvidenceUrls
                     })
                 });
                 if (r.status === 401) {
-                    redirectToLogin({ periodMonth, dayItems });
+                    redirectToLogin({ periodMonth, deductedAmount, dayItems });
                     throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง");
                 }
                 const resData = await r.json();
@@ -809,12 +823,13 @@ export default function MissingCheckinReportPage() {
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
                         period_month: periodMonth,
+                        deducted_amount: parsedDeducted,
                         items: formattedItems,
                         evidence_urls: finalEvidenceUrls
                     })
                 });
                 if (r.status === 401) {
-                    redirectToLogin({ periodMonth, dayItems });
+                    redirectToLogin({ periodMonth, deductedAmount, dayItems });
                     throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง");
                 }
 
@@ -824,6 +839,7 @@ export default function MissingCheckinReportPage() {
                         text: `สร้างเอกสารเลขที่ ${resData.data?.doc_no || ""} (รวม ${formattedItems.length} รายการ) และส่งต่อให้หัวหน้างานตรวจสอบเรียบร้อยแล้ว`,
                         type: "ok"
                     });
+                    setDeductedAmount("");
                     setDayItems([createEmptyDayItem()]);
                     setEvidenceFiles([]);
                     queryClient.invalidateQueries({ queryKey: ["missing-checkin-reports"] });
@@ -1018,6 +1034,82 @@ export default function MissingCheckinReportPage() {
                                 <div style={{ fontSize: 12, color: "#2563eb", fontWeight: 600, minHeight: 18 }}>
                                     {getPeriodDateRangeLabel(periodMonth)}
                                 </div>
+                            </div>
+                        </div>
+
+                        {/* 1.5 ยอดเงินที่ถูกหักไป (บาท) */}
+                        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                            <label className={styles.label} style={{ margin: 0 }}>
+                                ยอดเงินที่ถูกหักไป (บาท) *
+                            </label>
+                            <div style={{
+                                display: "flex",
+                                alignItems: "center",
+                                height: 48,
+                                borderRadius: "var(--radius-sm)",
+                                border: "1.5px solid var(--gray-300)",
+                                background: "#fff",
+                                overflow: "hidden",
+                                boxShadow: "var(--shadow-sm)",
+                                boxSizing: "border-box"
+                            }}>
+                                <span style={{
+                                    height: "100%",
+                                    padding: "0 14px",
+                                    background: "#fef2f2",
+                                    borderRight: "1.5px solid #fecaca",
+                                    color: "#dc2626",
+                                    fontWeight: 800,
+                                    fontSize: 16,
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    flexShrink: 0
+                                }}>
+                                    ฿
+                                </span>
+                                <input
+                                    type="text"
+                                    inputMode="decimal"
+                                    autoComplete="off"
+                                    placeholder="ระบุจำนวนเงินที่ถูกหัก เช่น 500 หรือ 1250.50"
+                                    value={deductedAmount}
+                                    onChange={e => {
+                                        const cleaned = e.target.value.replace(/,/g, "").replace(/[^0-9.]/g, "");
+                                        const parts = cleaned.split(".");
+                                        const normalized = parts.length > 2
+                                            ? `${parts[0]}.${parts.slice(1).join("")}`
+                                            : cleaned;
+                                        if (/^\d*(\.\d{0,2})?$/.test(normalized)) {
+                                            setDeductedAmount(normalized);
+                                        }
+                                    }}
+                                    required
+                                    style={{
+                                        flex: 1,
+                                        height: "100%",
+                                        border: "none",
+                                        outline: "none",
+                                        padding: "0 14px",
+                                        fontSize: 15,
+                                        fontWeight: 700,
+                                        color: "#1e293b",
+                                        background: "transparent",
+                                        minWidth: 0
+                                    }}
+                                />
+                                <span style={{
+                                    padding: "0 14px",
+                                    color: "#64748b",
+                                    fontWeight: 700,
+                                    fontSize: 13.5,
+                                    flexShrink: 0
+                                }}>
+                                    บาท
+                                </span>
+                            </div>
+                            <div style={{ fontSize: 12, color: "var(--text3)" }}>
+                                ระบุยอดเงินรวมที่ถูกหักจากสลิปเงินเดือนของงวดก่อนหน้า
                             </div>
                         </div>
 
@@ -1435,6 +1527,19 @@ export default function MissingCheckinReportPage() {
                                                             borderRadius: 6
                                                         }}>
                                                             รอบเดือน {formatPeriodMonthThai(h.period_month)} ({items.length} วัน)
+                                                        </span>
+                                                    )}
+                                                    {h.deducted_amount != null && Number(h.deducted_amount) > 0 && (
+                                                        <span style={{
+                                                            fontSize: 11.5,
+                                                            fontWeight: 800,
+                                                            background: "#fef2f2",
+                                                            color: "#dc2626",
+                                                            border: "1px solid #fecaca",
+                                                            padding: "2px 8px",
+                                                            borderRadius: 6
+                                                        }}>
+                                                            ถูกหัก ฿{Number(h.deducted_amount).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                         </span>
                                                     )}
                                                 </div>
