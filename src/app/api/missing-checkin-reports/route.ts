@@ -301,7 +301,7 @@ export async function POST(request: Request) {
         if (duplicateInMonth) {
             return NextResponse.json({
                 ok: false,
-                error: `คุณได้ส่งเอกสารรายงานการทำงานของรอบเดือน ${formatPeriodMonthThai(periodMonth)} ไปแล้ว (เลขที่ ${duplicateInMonth.doc_no}) — กำหนดให้ 1 คนแจ้งรวมรายการได้ 1 ครั้งต่อเดือน (หากยังไม่อนุมัติ สามารถกด "แก้ไข" ที่เอกสารเดิมเพื่อเพิ่มหรือแก้ไขรายการวันได้)`
+                error: `คุณได้ส่งคำร้องขอเงินคืน (ลงเวลาไม่ครบ) ของรอบเดือน ${formatPeriodMonthThai(periodMonth)} ไปแล้ว (เลขที่ ${duplicateInMonth.doc_no}) — กำหนดให้ 1 คนแจ้งรวมรายการได้ 1 ครั้งต่อเดือน (หากยังไม่อนุมัติ สามารถกด "แก้ไข" ที่เอกสารเดิมเพื่อเพิ่มหรือแก้ไขรายการวันได้)`
             }, { status: 400 });
         }
 

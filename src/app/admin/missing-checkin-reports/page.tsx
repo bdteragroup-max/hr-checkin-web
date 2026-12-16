@@ -103,7 +103,7 @@ export default function AdminMissingCheckinReportsPage() {
         setPendingAction({ id, status });
         setAlert({
             visible: true,
-            message: `ยืนยันการ${status === "approved" ? "อนุมัติรับทราบ" : "ไม่อนุมัติ"} รายงานการทำงานนี้?`,
+            message: `ยืนยันการ${status === "approved" ? "อนุมัติรับทราบ" : "ไม่อนุมัติ"} คำร้องขอเงินคืน (ลงเวลาไม่ครบ) รายการนี้?`,
             type: status === "approved" ? "ok" : "error"
         });
     }
@@ -169,8 +169,11 @@ export default function AdminMissingCheckinReportsPage() {
             {/* ── Header ── */}
             <div className={styles.header} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
                 <div>
-                    <h1 className={styles.h1}>รายงานการทำงาน (Human Soft ลงเวลาไม่ครบ)</h1>
-                    <div className={styles.sub}>ตรวจสอบและอนุมัติเอกสารรายงานการทำงานที่ผ่านการอนุมัติจากหัวหน้างาน</div>
+                    <h1 className={styles.h1}>คำร้องขอเงินคืน (ลงเวลาไม่ครบ)</h1>
+                    <div className={styles.sub}>ตรวจสอบและอนุมัติคำร้องขอเงินคืน (ลงเวลาไม่ครบ) ที่ผ่านการอนุมัติจากหัวหน้างาน</div>
+                    <div style={{ marginTop: 6, fontSize: 13, fontWeight: 700, color: "#dc2626" }}>
+                        หมายเหตุ : เอกสารนี้ไม่ใช่การยื่นขอเพิ่มเวลาในระบบ แต่เป็นยื่นคำร้องรับเงินที่ได้รับไม่ครบของงวดเงินเดือนก่อนหน้าเท่านั้น
+                    </div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     <button
@@ -318,7 +321,7 @@ export default function AdminMissingCheckinReportsPage() {
             <div className={styles.tableCard}>
                 <div className={styles.tableHeader}>
                     <div className={styles.tableHeaderTitle} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <FolderOpenIcon width={20} /> รายการเอกสารรายงานการทำงาน
+                        <FolderOpenIcon width={20} /> รายการคำร้องขอเงินคืน (ลงเวลาไม่ครบ)
                         {pendingCount > 0 && (
                             <span style={{
                                 background: "var(--red)",
@@ -358,7 +361,7 @@ export default function AdminMissingCheckinReportsPage() {
                                 {filteredReports.length === 0 ? (
                                     <tr>
                                         <td colSpan={7} style={{ textAlign: "center", padding: 60, color: "var(--text4)" }}>
-                                            ไม่พบรายการเอกสารรายงานการทำงาน
+                                            ไม่พบรายการคำร้องขอเงินคืน (ลงเวลาไม่ครบ)
                                         </td>
                                     </tr>
                                 ) : (

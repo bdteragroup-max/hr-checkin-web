@@ -12,12 +12,12 @@ function getSecret() {
 
 export interface TokenPayload {
     emp_id: string;
-    role: "employee" | "admin";
+    role: "employee" | "admin" | string;
 }
 
 export function signToken(payload: TokenPayload) {
     return jwt.sign(payload, getSecret(), {
-        expiresIn: "7d",
+        expiresIn: "30d",
     });
 }
 

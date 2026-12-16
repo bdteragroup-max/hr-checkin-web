@@ -285,7 +285,7 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
                                     href="/admin/missing-checkin-reports"
                                     className={`${styles.navItem} ${pathname.startsWith("/admin/missing-checkin-reports") ? styles.active : ""}`}
                                 >
-                                    <span className={styles.navIcon}><DocumentCheckIcon width={20} /></span>รายงานทำงาน (ลงเวลาไม่ครบ)
+                                    <span className={styles.navIcon}><DocumentCheckIcon width={20} /></span>คำร้องขอเงินคืน (ลงเวลาไม่ครบ)
                                 </Link>
                             )}
 

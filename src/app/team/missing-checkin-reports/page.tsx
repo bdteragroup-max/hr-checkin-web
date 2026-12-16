@@ -118,12 +118,25 @@ export default function TeamMissingCheckinReportsPage() {
             <div className={styles.wrap}>
                 {/* ── HERO TITLE ── */}
                 <div className={styles.hero}>
-                    <h1 className={styles.heroH1}>อนุมัติรายงานการทำงาน (ทีม)</h1>
+                    <h1 className={styles.heroH1}>อนุมัติคำร้องขอเงินคืน (ลงเวลาไม่ครบ)</h1>
                     <div className={styles.heroMeta}>
                         <div className={styles.heroMetaItem}>
                             <div className={styles.heroMetaDot} />
-                            สำหรับหัวหน้างานตรวจสอบรายงานการทำงานกรณีลงเวลาใน Human Soft ไม่ครบ และส่งต่อให้ HR
+                            สำหรับหัวหน้างานตรวจสอบคำร้องขอเงินคืน (ลงเวลาไม่ครบ) และส่งต่อให้ HR
                         </div>
+                    </div>
+                    <div style={{
+                        marginTop: 10,
+                        background: "#fef2f2",
+                        border: "1.5px solid #f87171",
+                        borderRadius: 10,
+                        padding: "10px 14px",
+                        fontSize: 13,
+                        fontWeight: 700,
+                        color: "#dc2626",
+                        lineHeight: 1.5
+                    }}>
+                        หมายเหตุ : เอกสารนี้ไม่ใช่การยื่นขอเพิ่มเวลาในระบบ แต่เป็นยื่นคำร้องรับเงินที่ได้รับไม่ครบของงวดเงินเดือนก่อนหน้าเท่านั้น
                     </div>
                 </div>
 
@@ -150,7 +163,7 @@ export default function TeamMissingCheckinReportsPage() {
                     {loading ? (
                         <div className={styles.emptyState}>กำลังโหลดข้อมูล...</div>
                     ) : reports.length === 0 ? (
-                        <div className={styles.emptyState}>ไม่มีรายการรายงานการทำงานจากลูกน้อง</div>
+                        <div className={styles.emptyState}>ไม่มีรายการคำร้องขอเงินคืน (ลงเวลาไม่ครบ) จากทีม</div>
                     ) : (
                         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
                             {reports.map((r: any) => (

@@ -3,9 +3,135 @@ import { prisma } from "./prisma";
 import { calcLateOTFromTimestamp } from "../utils/checkin";
 import { processCheckinCoins } from "../utils/coinAwards";
 import crypto from "crypto";
-// Ensure HumanSoft Open API calls succeed even if certificate expires (e.g. *.humansoft.co.th cert expiry)
-if (typeof process !== "undefined" && process.env) {
-    process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+import http from "http";
+import https from "https";
+import zlib from "zlib";
+
+const humansoftHttpsAgent = new https.Agent({
+    rejectUnauthorized: false,
+    keepAlive: true,
+});
+
+export interface HumanSoftFetchOptions {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+    timeoutMs?: number;
+}
+
+export interface HumanSoftFetchResponse {
+    ok: boolean;
+    status: number;
+    text: () => Promise<string>;
+    json: <T = any>() => Promise<T>;
+}
+
+/**
+ * Scoped HTTP/HTTPS client for HumanSoft Open API.
+ * Uses a dedicated https.Agent({ rejectUnauthorized: false }) so expired/self-signed
+ * *.humansoft.co.th certificates work without setting NODE_TLS_REJECT_UNAUTHORIZED='0'
+ * globally across the Node.js process.
+ */
+export function humansoftFetch(
+    urlStr: string,
+    options: HumanSoftFetchOptions = {},
+    redirectCount = 0
+): Promise<HumanSoftFetchResponse> {
+    return new Promise((resolve, reject) => {
+        let parsed: URL;
+        try {
+            parsed = new URL(urlStr);
+        } catch (err) {
+            reject(err);
+            return;
+        }
+
+        const isHttps = parsed.protocol === "https:";
+        const method = (options.method || "GET").toUpperCase();
+        const bodyBuf = options.body != null ? Buffer.from(options.body, "utf8") : null;
+        const headers: Record<string, string> = { ...(options.headers || {}) };
+
+        if (bodyBuf && headers["Content-Length"] == null && headers["content-length"] == null) {
+            headers["Content-Length"] = String(bodyBuf.byteLength);
+        }
+
+        const transport = isHttps ? https : http;
+        const req = transport.request(
+            parsed,
+            {
+                method,
+                headers,
+                agent: isHttps ? humansoftHttpsAgent : undefined,
+            },
+            (res) => {
+                const status = res.statusCode || 0;
+                const location = res.headers.location;
+                if (
+                    location &&
+                    (status === 301 || status === 302 || status === 307 || status === 308) &&
+                    redirectCount < 3
+                ) {
+                    res.resume();
+                    const nextUrl = new URL(location, parsed).toString();
+                    const nextMethod = status === 301 || status === 302 ? "GET" : method;
+                    resolve(
+                        humansoftFetch(
+                            nextUrl,
+                            {
+                                ...options,
+                                method: nextMethod,
+                                body: nextMethod === "GET" ? undefined : options.body,
+                            },
+                            redirectCount + 1
+                        )
+                    );
+                    return;
+                }
+
+                const chunks: Buffer[] = [];
+                res.on("data", (chunk) => {
+                    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+                });
+                res.on("end", () => {
+                    try {
+                        let rawBuf = Buffer.concat(chunks);
+                        const encoding = String(res.headers["content-encoding"] || "").toLowerCase();
+                        if (encoding === "gzip") {
+                            rawBuf = zlib.gunzipSync(rawBuf);
+                        } else if (encoding === "deflate") {
+                            rawBuf = zlib.inflateSync(rawBuf);
+                        } else if (encoding === "br") {
+                            rawBuf = zlib.brotliDecompressSync(rawBuf);
+                        }
+                        const rawText = rawBuf.toString("utf8");
+                        resolve({
+                            ok: status >= 200 && status < 300,
+                            status,
+                            text: async () => rawText,
+                            json: async () => JSON.parse(rawText),
+                        });
+                    } catch (err) {
+                        reject(err);
+                    }
+                });
+                res.on("error", reject);
+            }
+        );
+
+        const timeoutMs = options.timeoutMs ?? 20000;
+        if (timeoutMs > 0) {
+            req.setTimeout(timeoutMs, () => {
+                req.destroy(new Error(`HumanSoft request timed out after ${timeoutMs}ms`));
+            });
+        }
+
+        req.on("error", reject);
+
+        if (bodyBuf) {
+            req.write(bodyBuf);
+        }
+        req.end();
+    });
 }
 
 export interface HumanSoftAttendancePayload {
@@ -89,7 +215,7 @@ export async function getHumanSoftLocations() {
 
     try {
         const url = `${getBaseUrl()}/api/v1/open-apis/locations/get-list`;
-        const res = await fetch(url, {
+        const res = await humansoftFetch(url, {
             method: "GET",
             headers: {
                 "Ocp-Apim-Subscription-Key": apiKey,
@@ -177,7 +303,7 @@ export async function sendAttendanceToHumanSoft(params: {
             image_path: params.photo_url || undefined
         };
 
-        const res = await fetch(apiUrl, {
+        const res = await humansoftFetch(apiUrl, {
             method: "POST",
             headers: {
                 "Ocp-Apim-Subscription-Key": apiKey,
@@ -235,7 +361,7 @@ export async function fetchHumanSoftAttendance(params: {
         let totalRecords = 0;
 
         while (true) {
-            const res = await fetch(url, {
+            const res = await humansoftFetch(url, {
                 method: "POST",
                 headers: {
                     "Ocp-Apim-Subscription-Key": apiKey,
@@ -247,7 +373,7 @@ export async function fetchHumanSoftAttendance(params: {
                     _PAGE: page,
                     _NUMBER_PER_PAGE: pageSize
                 }),
-                signal: AbortSignal.timeout(20000)
+                timeoutMs: 20000
             });
 
             const data = await res.json().catch(() => null);
@@ -303,7 +429,7 @@ export async function fetchHumanSoftLeaves(params: {
             let endpointValid = false;
 
             while (true) {
-                const res = await fetch(url, {
+                const res = await humansoftFetch(url, {
                     method: "POST",
                     headers: {
                         "Ocp-Apim-Subscription-Key": apiKey,
@@ -315,7 +441,7 @@ export async function fetchHumanSoftLeaves(params: {
                         _PAGE: page,
                         _NUMBER_PER_PAGE: pageSize
                     }),
-                    signal: AbortSignal.timeout(12000)
+                    timeoutMs: 12000
                 });
 
                 const data = await res.json().catch(() => null);

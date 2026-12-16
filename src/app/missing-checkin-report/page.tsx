@@ -424,14 +424,35 @@ export default function MissingCheckinReportPage() {
     const defaultDocPrefix = `MCR-${format(new Date(), "yyyyMM")}-0001`;
     const defaultMonthStr = format(new Date(), "yyyy-MM");
 
+    const DRAFT_STORAGE_KEY = "missing_checkin_draft_v1";
+
+    function redirectToLogin(saveDraftData?: { periodMonth: string; dayItems: DayItemDraft[] }) {
+        try {
+            if (saveDraftData && typeof window !== "undefined") {
+                window.sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(saveDraftData));
+            }
+        } catch {
+            // ignore storage errors
+        }
+        if (typeof window !== "undefined") {
+            const cb = encodeURIComponent(window.location.pathname + window.location.search);
+            window.location.href = `/?callbackUrl=${cb}`;
+        }
+    }
+
     const { data, isLoading: loading } = useQuery({
         queryKey: ["missing-checkin-reports"],
         queryFn: async () => {
-            const r = await fetch("/api/missing-checkin-reports");
-            const res = await r.json();
+            const r = await fetch("/api/missing-checkin-reports", { credentials: "include" });
+            if (r.status === 401) {
+                redirectToLogin();
+                throw new Error("UNAUTHORIZED");
+            }
+            const res = await r.json().catch(() => ({}));
             if (res.ok) return res;
             return { list: [], next_doc_no: defaultDocPrefix, default_period_month: defaultMonthStr, employee: null };
-        }
+        },
+        retry: false
     });
 
     const history = data?.list || [];
@@ -453,11 +474,35 @@ export default function MissingCheckinReportPage() {
     const [dayItems, setDayItems] = useState<DayItemDraft[]>([createEmptyDayItem()]);
     const [evidenceFiles, setEvidenceFiles] = useState<File[]>([]);
 
+    const [hasRestoredDraft, setHasRestoredDraft] = useState(false);
+
     useEffect(() => {
-        if (apiDefaultPeriodMonth && !editingReport) {
+        if (typeof window === "undefined") return;
+        try {
+            const raw = window.sessionStorage.getItem(DRAFT_STORAGE_KEY);
+            if (raw) {
+                window.sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+                const parsed = JSON.parse(raw);
+                if (parsed?.periodMonth) setPeriodMonth(parsed.periodMonth);
+                if (Array.isArray(parsed?.dayItems) && parsed.dayItems.length > 0) {
+                    setDayItems(parsed.dayItems);
+                }
+                setHasRestoredDraft(true);
+                setMsg({
+                    text: "เข้าสู่ระบบสำเร็จ กู้คืนรายการที่กรอกค้างไว้ให้เรียบร้อยแล้ว กรุณาแนบไฟล์หลักฐานและกดส่งอีกครั้ง",
+                    type: "ok"
+                });
+            }
+        } catch {
+            // ignore storage errors
+        }
+    }, []);
+
+    useEffect(() => {
+        if (apiDefaultPeriodMonth && !editingReport && !hasRestoredDraft) {
             setPeriodMonth(apiDefaultPeriodMonth);
         }
-    }, [apiDefaultPeriodMonth, editingReport]);
+    }, [apiDefaultPeriodMonth, editingReport, hasRestoredDraft]);
 
     // Check if employee already submitted a non-rejected report for the selected month
     const existingReportForMonth = history.find(
@@ -536,8 +581,13 @@ export default function MissingCheckinReportPage() {
 
         try {
             const r = await fetch(`/api/missing-checkin-reports?id=${encodeURIComponent(id)}`, {
-                method: "DELETE"
+                method: "DELETE",
+                credentials: "include"
             });
+            if (r.status === 401) {
+                redirectToLogin();
+                return;
+            }
             const resData = await r.json();
             if (resData.ok) {
                 if (editingReport?.id === id) cancelEdit();
@@ -593,13 +643,18 @@ export default function MissingCheckinReportPage() {
     async function uploadFile(rawFile: File, prefix: string) {
         const file = await compressImage(rawFile);
 
-        // 1. If file is > 3MB (or as primary for large files), use Signed Upload URL directly to Supabase Storage to avoid Vercel 413 limit
+        // 1. If file is > 2.5MB, use Signed Upload URL directly to Supabase Storage to avoid Vercel 413 limit
         if (file.size > 2.5 * 1024 * 1024) {
             const signRes = await fetch("/api/upload", {
                 method: "PUT",
+                credentials: "include",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ fileType: file.type, prefix })
             });
+            if (signRes.status === 401) {
+                redirectToLogin({ periodMonth, dayItems });
+                throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง (บันทึกข้อมูลที่กรอกไว้ชั่วคราวแล้ว)");
+            }
             if (signRes.ok) {
                 const signData = await signRes.json();
                 if (signData.ok && signData.signedUrl) {
@@ -626,14 +681,27 @@ export default function MissingCheckinReportPage() {
         formData.append("file", file, safeName);
         formData.append("prefix", prefix);
 
-        const r = await fetch("/api/upload", { method: "POST", body: formData });
+        const r = await fetch("/api/upload", {
+            method: "POST",
+            credentials: "include",
+            body: formData
+        });
+        if (r.status === 401) {
+            redirectToLogin({ periodMonth, dayItems });
+            throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง (บันทึกข้อมูลที่กรอกไว้ชั่วคราวแล้ว)");
+        }
         if (r.status === 413) {
             // Fallback to direct signed upload URL when Vercel rejects body size (413)
             const signRes = await fetch("/api/upload", {
                 method: "PUT",
+                credentials: "include",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ fileType: file.type, prefix })
             });
+            if (signRes.status === 401) {
+                redirectToLogin({ periodMonth, dayItems });
+                throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง (บันทึกข้อมูลที่กรอกไว้ชั่วคราวแล้ว)");
+            }
             const signData = await signRes.json().catch(() => ({}));
             if (signRes.ok && signData.ok && signData.signedUrl) {
                 const putRes = await fetch(signData.signedUrl, {
@@ -710,6 +778,7 @@ export default function MissingCheckinReportPage() {
             if (editingReport) {
                 const r = await fetch("/api/missing-checkin-reports", {
                     method: "PUT",
+                    credentials: "include",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
                         id: editingReport.id,
@@ -718,6 +787,10 @@ export default function MissingCheckinReportPage() {
                         evidence_urls: finalEvidenceUrls
                     })
                 });
+                if (r.status === 401) {
+                    redirectToLogin({ periodMonth, dayItems });
+                    throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง");
+                }
                 const resData = await r.json();
                 if (resData.ok) {
                     setMsg({
@@ -732,6 +805,7 @@ export default function MissingCheckinReportPage() {
             } else {
                 const r = await fetch("/api/missing-checkin-reports", {
                     method: "POST",
+                    credentials: "include",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
                         period_month: periodMonth,
@@ -739,6 +813,10 @@ export default function MissingCheckinReportPage() {
                         evidence_urls: finalEvidenceUrls
                     })
                 });
+                if (r.status === 401) {
+                    redirectToLogin({ periodMonth, dayItems });
+                    throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง");
+                }
 
                 const resData = await r.json();
                 if (resData.ok) {
@@ -782,12 +860,34 @@ export default function MissingCheckinReportPage() {
             <div className={styles.wrap}>
                 {/* ── HERO ── */}
                 <div className={styles.hero}>
-                    <h1 className={styles.heroH1}>รายงานการทำงาน (Human Soft)</h1>
+                    <h1 className={styles.heroH1}>คำร้องขอเงินคืน (ลงเวลาไม่ครบ)</h1>
                     <div className={styles.heroMeta}>
                         <div className={styles.heroMetaItem}>
                             <div className={styles.heroMetaDot} />
                             แจ้งสรุปรวมรายการวันที่ลงเวลาไม่ครบในรอบเดือน (ทุกวันที่ 25 — 1 คน แจ้งรวม 1 ครั้งต่อเดือน)
                         </div>
+                    </div>
+                </div>
+
+                {/* ── IMPORTANT RED DISCLAIMER ── */}
+                <div style={{
+                    background: "#fef2f2",
+                    border: "1.5px solid #f87171",
+                    borderRadius: "var(--radius-sm)",
+                    padding: "12px 16px",
+                    marginBottom: 12,
+                    fontSize: 13.5,
+                    fontWeight: 700,
+                    color: "#dc2626",
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: 10,
+                    lineHeight: 1.55
+                }}>
+                    <ExclamationTriangleIcon width={20} strokeWidth={2.2} style={{ color: "#dc2626", flexShrink: 0, marginTop: 1 }} />
+                    <div>
+                        <span style={{ fontWeight: 800, textDecoration: "underline" }}>หมายเหตุ :</span>{" "}
+                        เอกสารนี้ไม่ใช่การยื่นขอเพิ่มเวลาในระบบ แต่เป็นยื่นคำร้องรับเงินที่ได้รับไม่ครบของงวดเงินเดือนก่อนหน้าเท่านั้น
                     </div>
                 </div>
 
@@ -821,7 +921,7 @@ export default function MissingCheckinReportPage() {
                 <form className={styles.card} onSubmit={handleSubmit}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, flexWrap: "wrap", gap: 10 }}>
                         <div className={styles.cardTitle} style={{ margin: 0 }}>
-                            {editingReport ? `แก้ไขเอกสารรายงานการทำงาน (${editingReport.doc_no})` : "สร้างเอกสารรายงานการทำงานประจำเดือน"}
+                            {editingReport ? `แก้ไขคำร้องขอเงินคืน (${editingReport.doc_no})` : "สร้างคำร้องขอเงินคืน (ลงเวลาไม่ครบ)"}
                         </div>
                         {editingReport && (
                             <button
@@ -1298,7 +1398,7 @@ export default function MissingCheckinReportPage() {
 
                 {/* ── HISTORY ── */}
                 <div className={styles.historySection}>
-                    <h2 className={styles.cardTitle} style={{ margin: "32px 0 16px", paddingLeft: 4 }}>ประวัติเอกสารรายงานการทำงานประจำเดือน</h2>
+                    <h2 className={styles.cardTitle} style={{ margin: "32px 0 16px", paddingLeft: 4 }}>ประวัติคำร้องขอเงินคืน (ลงเวลาไม่ครบ)</h2>
 
                     {history.length === 0 ? (
                         <div className={styles.empty}>ยังไม่มีประวัติการสร้างเอกสาร</div>

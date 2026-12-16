@@ -13,21 +13,60 @@ function safeFileName(name: string) {
     return name.replace(/[^a-zA-Z0-9._-]/g, "_");
 }
 
+async function resolveUploadUser(req: Request): Promise<{ emp_id: string; role: string } | null> {
+    const cookieStore = await cookies();
+    const token = cookieStore.get("token")?.value;
+    if (token) {
+        try {
+            const payload = verifyToken(token);
+            if (payload?.emp_id) {
+                return { emp_id: payload.emp_id, role: payload.role || "employee" };
+            }
+        } catch {
+            // Fall through to admin_token / Authorization header
+        }
+    }
+
+    const adminToken = cookieStore.get("admin_token")?.value;
+    if (adminToken) {
+        try {
+            const payload = verifyToken(adminToken);
+            if (payload?.emp_id) {
+                return { emp_id: payload.emp_id, role: payload.role || "admin" };
+            }
+        } catch {
+            // Fall through to Authorization header
+        }
+    }
+
+    const authHeader = req.headers.get("authorization");
+    if (authHeader && authHeader.toLowerCase().startsWith("bearer ")) {
+        const bearer = authHeader.slice(7).trim();
+        if (bearer) {
+            try {
+                const payload = verifyToken(bearer);
+                if (payload?.emp_id) {
+                    return { emp_id: payload.emp_id, role: payload.role || "employee" };
+                }
+            } catch {
+                return null;
+            }
+        }
+    }
+
+    return null;
+}
+
 /**
  * PUT: Generate a signed upload URL for direct client -> Supabase Storage upload.
  * This bypasses Vercel Serverless Function's 4.5MB request body limit (HTTP 413) for large PDFs or photos.
  */
 export async function PUT(req: Request) {
-    const token = (await cookies()).get("token")?.value;
-    if (!token) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
-
-    let emp_id = "";
-    try {
-        const payload = verifyToken(token);
-        emp_id = payload.emp_id;
-    } catch {
-        return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+    const authUser = await resolveUploadUser(req);
+    if (!authUser) {
+        return NextResponse.json({ ok: false, error: "SESSION_EXPIRED" }, { status: 401 });
     }
+    const emp_id = authUser.emp_id;
 
     try {
         const body = await req.json().catch(() => ({}));
@@ -87,17 +126,12 @@ export async function PUT(req: Request) {
 }
 
 export async function POST(req: Request) {
-    // auth
-    const token = (await cookies()).get("token")?.value;
-    if (!token) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
-
-    let emp_id = "";
-    try {
-        const payload = verifyToken(token);
-        emp_id = payload.emp_id;
-    } catch {
-        return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+    // auth (supports employee token, admin_token, or Bearer token)
+    const authUser = await resolveUploadUser(req);
+    if (!authUser) {
+        return NextResponse.json({ ok: false, error: "SESSION_EXPIRED" }, { status: 401 });
     }
+    const emp_id = authUser.emp_id;
 
     // parse formData
     const form = await req.formData();
@@ -168,16 +202,12 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
-    const token = (await cookies()).get("token")?.value;
-    if (!token) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
-
-    let emp_id = "";
-    try {
-        const payload = verifyToken(token);
-        emp_id = payload.emp_id;
-    } catch {
-        return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+    const authUser = await resolveUploadUser(req);
+    if (!authUser) {
+        return NextResponse.json({ ok: false, error: "SESSION_EXPIRED" }, { status: 401 });
     }
+    const emp_id = authUser.emp_id;
+    const isAdmin = authUser.role !== "employee";
 
     const body = await req.json().catch(() => ({}));
     const fileUrl = body.url;
@@ -193,7 +223,7 @@ export async function DELETE(req: Request) {
     const filePath = urlParts[1];
     const fileName = filePath.split("/").pop() || "";
 
-    if (!fileName.startsWith(`${emp_id}-`)) {
+    if (!isAdmin && !fileName.startsWith(`${emp_id}-`)) {
         return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
     }
 

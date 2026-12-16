@@ -3786,7 +3786,7 @@ export async function sendMissingCheckinReportNotification(data: {
             type: "postback",
             label: "อนุมัติ",
             data: `action=approve_missing_checkin&id=${data.id}`,
-            displayText: "ดำเนินการอนุมัติรายงานการทำงาน"
+            displayText: "ดำเนินการอนุมัติคำร้องขอเงินคืน (ลงเวลาไม่ครบ)"
           },
           style: "primary",
           color: "#059669",
@@ -3798,7 +3798,7 @@ export async function sendMissingCheckinReportNotification(data: {
             type: "postback",
             label: "ไม่อนุมัติ",
             data: `action=reject_missing_checkin&id=${data.id}`,
-            displayText: "ไม่อนุมัติรายงานการทำงาน"
+            displayText: "ไม่อนุมัติคำร้องขอเงินคืน (ลงเวลาไม่ครบ)"
           },
           style: "primary",
           color: "#dc2626",
@@ -3822,7 +3822,7 @@ export async function sendMissingCheckinReportNotification(data: {
       backgroundColor: statusColor,
       paddingAll: "16px",
       contents: [
-        { type: "text", text: "รายงานการทำงาน (Human Soft)", color: "#ffffff", weight: "bold", size: "md" },
+        { type: "text", text: "คำร้องขอเงินคืน (ลงเวลาไม่ครบ)", color: "#ffffff", weight: "bold", size: "md" },
         { type: "text", text: `เลขที่: ${data.docNo}`, color: "#ffffff", size: "xs", margin: "xs" }
       ]
     },
@@ -3920,7 +3920,7 @@ export async function sendMissingCheckinReportNotification(data: {
 
   const flexMessage: any = {
     type: "flex",
-    altText: `รายงานการทำงาน (ลงเวลาไม่ครบ): ${data.docNo} - ${data.employeeName}`,
+    altText: `คำร้องขอเงินคืน (ลงเวลาไม่ครบ): ${data.docNo} - ${data.employeeName}`,
     contents: bubbleObj
   };
 

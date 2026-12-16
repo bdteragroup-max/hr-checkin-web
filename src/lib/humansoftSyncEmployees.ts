@@ -1,9 +1,5 @@
 import { prisma } from "./prisma";
-import { getAllApiKeys, getApiKey } from "./humansoft";
-
-if (typeof process !== "undefined" && process.env) {
-    process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
-}
+import { getAllApiKeys, getApiKey, humansoftFetch } from "./humansoft";
 
 function getBaseUrl(): string {
     return process.env.HUMANSOFT_BASE_URL || "https://openapi.humansoft.co.th";
@@ -94,13 +90,13 @@ export async function fetchHumanSoftAllEmployeesList(apiKeyParam?: string): Prom
 
                 while (true) {
                     const url = `${getBaseUrl()}/api/v1/open-apis/employee/get-employee-list?_PAGE=${page}&_NUMBER_PER_PAGE=${pageSize}${variant}`;
-                    const res = await fetch(url, {
+                    const res = await humansoftFetch(url, {
                         method: "GET",
                         headers: {
                             "Ocp-Apim-Subscription-Key": keyConfig.key,
                             "Content-Type": "application/json"
                         },
-                        signal: AbortSignal.timeout(20000)
+                        timeoutMs: 20000
                     });
 
                     const data = await res.json().catch(() => null);
@@ -166,11 +162,11 @@ export async function fetchHumanSoftEmployeeDetail(empCode: string, apiKeyParam?
 
     try {
         const url = `${getBaseUrl()}/api/v1/open-apis/employee/get-employee-data?type=all&employee_code=${encodeURIComponent(empCode)}`;
-        const res = await fetch(url, {
+        const res = await humansoftFetch(url, {
             headers: {
                 "Ocp-Apim-Subscription-Key": apiKey
             },
-            signal: AbortSignal.timeout(15000)
+            timeoutMs: 15000
         });
 
         if (!res.ok) {

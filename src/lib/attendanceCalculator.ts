@@ -1,11 +1,7 @@
 import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
-import { getApiKey } from "@/lib/humansoft";
+import { getApiKey, humansoftFetch } from "@/lib/humansoft";
 import { adjustCheckinsForLeaves } from "@/utils/checkin";
-
-if (typeof process !== "undefined" && process.env) {
-    process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
-}
 
 export interface AttendanceStats {
     periodStart: string;
@@ -168,7 +164,7 @@ async function fetchHumanSoftDailyInMonth(
 
     const baseUrl = process.env.HUMANSOFT_BASE_URL || "https://openapi.humansoft.co.th";
     try {
-        const res = await fetch(
+        const res = await humansoftFetch(
             `${baseUrl}/api/v1/open-apis/salary/get-data-filter?path_action=daily_in_month`,
             {
                 method: "POST",
@@ -182,7 +178,7 @@ async function fetchHumanSoftDailyInMonth(
                     month: ym,
                     year_month: ym,
                 }),
-                signal: AbortSignal.timeout(10000),
+                timeoutMs: 10000,
             }
         );
 

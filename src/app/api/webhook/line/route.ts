@@ -1009,7 +1009,7 @@ export async function POST(req: Request) {
                         const report = rows?.[0];
 
                         if (!report) {
-                            await sendReplyMessage(replyToken, "❌ ไม่พบข้อมูลเอกสารรายงานการทำงาน");
+                            await sendReplyMessage(replyToken, "❌ ไม่พบข้อมูลคำร้องขอเงินคืน (ลงเวลาไม่ครบ)");
                             continue;
                         }
 

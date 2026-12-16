@@ -1,9 +1,6 @@
 import { prisma } from "./prisma";
 import ExcelJS from "exceljs";
-
-if (typeof process !== "undefined" && process.env) {
-    process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
-}
+import { humansoftFetch } from "./humansoft";
 
 export interface MonthlyPayrollItem {
     emp_id: string;
@@ -110,8 +107,9 @@ export async function fetchMonthlyEmployeeSalaryData(
         const batchPromises = batch.map(async (emp) => {
             let hsPayload: any = null;
             try {
-                const res = await fetch(`${baseUrl}/api/v1/open-apis/employee/get-employee-data?type=all&employee_code=${emp.emp_id}`, {
-                    headers: { "Ocp-Apim-Subscription-Key": apiKey }
+                const res = await humansoftFetch(`${baseUrl}/api/v1/open-apis/employee/get-employee-data?type=all&employee_code=${emp.emp_id}`, {
+                    headers: { "Ocp-Apim-Subscription-Key": apiKey },
+                    timeoutMs: 15000
                 });
                 if (res.ok) {
                     const data = await res.json().catch(() => null);
