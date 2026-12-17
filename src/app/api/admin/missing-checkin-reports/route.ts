@@ -79,6 +79,18 @@ export async function POST(request: Request) {
             return NextResponse.json({ ok: false, error: "Missing ID or status" }, { status: 400 });
         }
 
+        if (!["approved", "rejected", "returned"].includes(status)) {
+            return NextResponse.json({ ok: false, error: "สถานะไม่ถูกต้อง" }, { status: 400 });
+        }
+
+        const cleanRemark = typeof remark === "string" ? remark.trim() : "";
+        if (status === "returned" && !cleanRemark) {
+            return NextResponse.json(
+                { ok: false, error: "กรุณาระบุข้อมูลที่ไม่ครบหรือสิ่งที่ต้องการให้พนักงานแก้ไขก่อนส่งตีกลับ" },
+                { status: 400 }
+            );
+        }
+
         const rows = await prisma.$queryRawUnsafe<any[]>(
             `SELECT * FROM "missing_checkin_reports" WHERE "id" = $1 LIMIT 1`,
             id
@@ -97,7 +109,7 @@ export async function POST(request: Request) {
                  "updated_at" = NOW()
              WHERE "id" = $4`,
             status,
-            remark || null,
+            cleanRemark || null,
             admin.emp_id,
             id
         );
@@ -127,7 +139,7 @@ export async function POST(request: Request) {
                     workDetails: summary.combinedDetails,
                     evidenceUrls: existing.evidence_urls,
                     status,
-                    remark,
+                    remark: cleanRemark || undefined,
                     hideButtons: true
                 }, [emp.line_user_id]);
             }

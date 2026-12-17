@@ -476,6 +476,8 @@ export default function MissingCheckinReportPage() {
     const [evidenceFiles, setEvidenceFiles] = useState<File[]>([]);
 
     const [hasRestoredDraft, setHasRestoredDraft] = useState(false);
+    const [autoEditChecked, setAutoEditChecked] = useState(false);
+    const returnedReports = history.filter((h: any) => h.status === "returned");
 
     useEffect(() => {
         if (typeof window === "undefined") return;
@@ -505,6 +507,20 @@ export default function MissingCheckinReportPage() {
             setPeriodMonth(apiDefaultPeriodMonth);
         }
     }, [apiDefaultPeriodMonth, editingReport, hasRestoredDraft]);
+
+    useEffect(() => {
+        if (autoEditChecked || typeof window === "undefined" || history.length === 0) return;
+        const editId = new URLSearchParams(window.location.search).get("edit");
+        if (editId) {
+            const target = history.find(
+                (h: any) => h.id === editId && (h.status === "returned" || h.status === "pending_supervisor")
+            );
+            if (target) {
+                startEdit(target);
+            }
+        }
+        setAutoEditChecked(true);
+    }, [history, autoEditChecked]);
 
     // Check if employee already submitted a non-rejected report for the selected month
     const existingReportForMonth = history.find(
@@ -747,7 +763,10 @@ export default function MissingCheckinReportPage() {
 
         if (!editingReport && existingReportForMonth) {
             return setMsg({
-                text: `คุณได้ส่งเอกสารของรอบเดือน ${formatPeriodMonthThai(periodMonth)} ไปแล้ว (${existingReportForMonth.doc_no}) — 1 คนแจ้งรวมรายการได้ 1 ครั้งต่อเดือน กรุณากดปุ่ม "แก้ไข" ที่เอกสารเดิมด้านล่างหากต้องการเพิ่มรายการ`,
+                text:
+                    existingReportForMonth.status === "returned"
+                        ? `คำร้องรอบเดือน ${formatPeriodMonthThai(periodMonth)} (${existingReportForMonth.doc_no}) ถูกส่งตีกลับให้แก้ไข กรุณากดปุ่ม "แก้ไขและส่งคำร้องใหม่" ที่แถบแจ้งเตือนด้านบนหรือที่เอกสารเดิมด้านล่าง`
+                        : `คุณได้ส่งเอกสารของรอบเดือน ${formatPeriodMonthThai(periodMonth)} ไปแล้ว (${existingReportForMonth.doc_no}) — 1 คนแจ้งรวมรายการได้ 1 ครั้งต่อเดือน กรุณากดปุ่ม "แก้ไข" ที่เอกสารเดิมด้านล่างหากต้องการเพิ่มรายการ`,
                 type: "bad"
             });
         }
@@ -808,7 +827,9 @@ export default function MissingCheckinReportPage() {
                 const resData = await r.json();
                 if (resData.ok) {
                     setMsg({
-                        text: `แก้ไขเอกสารเลขที่ ${editingReport.doc_no} (รวม ${formattedItems.length} รายการ) เรียบร้อยแล้ว`,
+                        text: resData.resubmitted
+                            ? `แก้ไขและส่งคำร้องเลขที่ ${editingReport.doc_no} (รวม ${formattedItems.length} รายการ) กลับไปให้ตรวจสอบใหม่เรียบร้อยแล้ว`
+                            : `แก้ไขเอกสารเลขที่ ${editingReport.doc_no} (รวม ${formattedItems.length} รายการ) เรียบร้อยแล้ว`,
                         type: "ok"
                     });
                     cancelEdit();
@@ -927,6 +948,67 @@ export default function MissingCheckinReportPage() {
                     </div>
                 </div>
 
+                {returnedReports.length > 0 && !editingReport && (
+                    <div
+                        style={{
+                            background: "#fff7ed",
+                            border: "1.5px solid #fb923c",
+                            borderRadius: "var(--radius-sm)",
+                            padding: "14px 16px",
+                            marginBottom: 16,
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 10
+                        }}
+                    >
+                        {returnedReports.map((ret: any) => (
+                            <div
+                                key={ret.id}
+                                style={{
+                                    display: "flex",
+                                    justifyContent: "space-between",
+                                    alignItems: "center",
+                                    gap: 12,
+                                    flexWrap: "wrap"
+                                }}
+                            >
+                                <div style={{ flex: 1, minWidth: 220 }}>
+                                    <div style={{ fontSize: 14, fontWeight: 800, color: "#c2410c", display: "flex", alignItems: "center", gap: 6 }}>
+                                        <ExclamationTriangleIcon width={18} style={{ flexShrink: 0 }} />
+                                        <span>คำร้องเลขที่ {ret.doc_no} ถูกส่งตีกลับให้แก้ไข (ข้อมูลไม่ครบ)</span>
+                                    </div>
+                                    {ret.hr_remark && (
+                                        <div style={{ fontSize: 13, color: "#9a3412", marginTop: 4, fontWeight: 600 }}>
+                                            สิ่งที่ต้องแก้ไข (แจ้งจาก HR): {ret.hr_remark}
+                                        </div>
+                                    )}
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => startEdit(ret)}
+                                    style={{
+                                        background: "#ea580c",
+                                        color: "#ffffff",
+                                        border: "none",
+                                        borderRadius: 8,
+                                        padding: "8px 14px",
+                                        fontSize: 13,
+                                        fontWeight: 700,
+                                        cursor: "pointer",
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: 6,
+                                        whiteSpace: "nowrap"
+                                    }}
+                                >
+                                    <PencilSquareIcon width={15} />
+                                    <span>แก้ไขและส่งคำร้องใหม่</span>
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+                )}
+
                 {msg.text && (
                     <div className={msg.type === "ok" ? styles.msgOk : styles.msgBad} style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         {msg.type === "ok" ? <CheckCircleIcon width={20} /> : <ExclamationTriangleIcon width={20} />}
@@ -958,6 +1040,26 @@ export default function MissingCheckinReportPage() {
                             </button>
                         )}
                     </div>
+
+                    {editingReport?.status === "returned" && editingReport?.hr_remark && (
+                        <div
+                            style={{
+                                background: "#fff7ed",
+                                border: "1.5px solid #fdba74",
+                                borderRadius: 10,
+                                padding: "12px 14px",
+                                marginBottom: 18,
+                                fontSize: 13,
+                                color: "#9a3412",
+                                lineHeight: 1.5
+                            }}
+                        >
+                            <div style={{ fontWeight: 800, color: "#c2410c", marginBottom: 2 }}>
+                                สิ่งที่ HR แจ้งให้แก้ไข / แนบเพิ่มเติม:
+                            </div>
+                            <div style={{ fontWeight: 600 }}>{editingReport.hr_remark}</div>
+                        </div>
+                    )}
 
                     <div className={styles.form}>
                         {/* 1. เลขที่รายการ & ประจำรอบเดือน — จัดสมมาตรและรองรับจอมือถือแคบโดยไม่ล้น */}
@@ -1394,8 +1496,66 @@ export default function MissingCheckinReportPage() {
                                 แนบหลักฐานการทำงานทั้งหมดของรอบเดือนนี้ (เช่น รูปภาพงาน หรือ Google Timeline ที่เห็นชื่อบัญชี) *
                             </label>
                             {editingReport && existingEvidenceUrls && (
-                                <div style={{ fontSize: 12, color: "var(--ok)", marginBottom: 6, fontWeight: 600 }}>
-                                    ✓ มีไฟล์หลักฐานเดิมแนบอยู่แล้ว ({existingEvidenceUrls.split(",").length} ไฟล์) — สามารถกดเพิ่มไฟล์ด้านล่างหรือลบไฟล์ได้
+                                <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 8 }}>
+                                    <div style={{ fontSize: 12, color: "var(--ok)", fontWeight: 700 }}>
+                                        ✓ ไฟล์หลักฐานเดิมที่แนบอยู่ ({existingEvidenceUrls.split(",").filter(Boolean).length} ไฟล์) — สามารถกดดู ลบไฟล์ที่ไม่ชัดเจน หรือเพิ่มไฟล์ใหม่ด้านล่างได้:
+                                    </div>
+                                    {existingEvidenceUrls
+                                        .split(",")
+                                        .map((u) => u.trim())
+                                        .filter(Boolean)
+                                        .map((url, uIdx, arr) => (
+                                            <div
+                                                key={url + uIdx}
+                                                style={{
+                                                    display: "flex",
+                                                    alignItems: "center",
+                                                    justifyContent: "space-between",
+                                                    gap: 8,
+                                                    padding: "7px 12px",
+                                                    borderRadius: 8,
+                                                    background: "#eff6ff",
+                                                    border: "1px solid #bfdbfe",
+                                                    fontSize: 12.5
+                                                }}
+                                            >
+                                                <a
+                                                    href={url}
+                                                    target="_blank"
+                                                    rel="noreferrer"
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        gap: 6,
+                                                        fontWeight: 700,
+                                                        color: "#1d4ed8",
+                                                        textDecoration: "underline"
+                                                    }}
+                                                >
+                                                    <DocumentTextIcon width={15} />
+                                                    <span>เปิดดูหลักฐานเดิมไฟล์ที่ {uIdx + 1}</span>
+                                                </a>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const remaining = arr.filter((_, i) => i !== uIdx);
+                                                        setExistingEvidenceUrls(remaining.join(","));
+                                                    }}
+                                                    style={{
+                                                        border: "none",
+                                                        background: "#fef2f2",
+                                                        color: "#dc2626",
+                                                        padding: "3px 8px",
+                                                        borderRadius: 6,
+                                                        fontSize: 11.5,
+                                                        fontWeight: 700,
+                                                        cursor: "pointer"
+                                                    }}
+                                                >
+                                                    ลบไฟล์เดิม
+                                                </button>
+                                            </div>
+                                        ))}
                                 </div>
                             )}
                             <div className={styles.fileInputWrapper}>
@@ -1480,7 +1640,9 @@ export default function MissingCheckinReportPage() {
                             {isSubmitting ? (
                                 <><ArrowPathIcon width={18} className="animate-spin" /> กำลังบันทึกข้อมูล...</>
                             ) : editingReport ? (
-                                `บันทึกการแก้ไขเอกสาร (รวม ${dayItems.length} วัน)`
+                                editingReport.status === "returned"
+                                    ? `บันทึกการแก้ไขและส่งคำร้องให้ตรวจสอบใหม่ (รวม ${dayItems.length} วัน)`
+                                    : `บันทึกการแก้ไขเอกสาร (รวม ${dayItems.length} วัน)`
                             ) : (
                                 `ส่งเอกสารรวมประจำเดือนให้หัวหน้างานอนุมัติ (${dayItems.length} วัน)`
                             )}
@@ -1552,11 +1714,23 @@ export default function MissingCheckinReportPage() {
                                                     h.status === "approved" ? styles.status_approved :
                                                     styles.status_rejected
                                                 }`}
-                                                style={{ display: "flex", alignItems: "center", gap: 4 }}
+                                                style={{
+                                                    display: "flex",
+                                                    alignItems: "center",
+                                                    gap: 4,
+                                                    ...(h.status === "returned"
+                                                        ? {
+                                                              background: "#fff7ed",
+                                                              color: "#c2410c",
+                                                              border: "1px solid #fdba74"
+                                                          }
+                                                        : {})
+                                                }}
                                             >
                                                 {h.status === "pending_supervisor" ? <><UserGroupIcon width={14} /> รอหัวหน้างานอนุมัติ</> :
                                                  h.status === "pending_hr" ? <><ShieldCheckIcon width={14} /> หัวหน้าอนุมัติแล้ว (ส่งต่อ HR)</> :
                                                  h.status === "approved" ? <><CheckCircleIcon width={14} /> HR อนุมัติแล้ว</> :
+                                                 h.status === "returned" ? <><ExclamationTriangleIcon width={14} /> ส่งตีกลับให้แก้ไข (ข้อมูลไม่ครบ)</> :
                                                  <><XCircleIcon width={14} /> ไม่อนุมัติ</>}
                                             </div>
                                         </div>
@@ -1621,6 +1795,28 @@ export default function MissingCheckinReportPage() {
                                                     </a>
                                                 ))}
                                             </div>
+
+                                            {h.status === "returned" && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => startEdit(h)}
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        gap: 5,
+                                                        padding: "6px 14px",
+                                                        borderRadius: 7,
+                                                        fontSize: 12.5,
+                                                        fontWeight: 700,
+                                                        background: "#ea580c",
+                                                        color: "#ffffff",
+                                                        border: "none",
+                                                        cursor: "pointer"
+                                                    }}
+                                                >
+                                                    <PencilSquareIcon width={14} /> แก้ไขและส่งคำร้องใหม่
+                                                </button>
+                                            )}
 
                                             {h.status === "pending_supervisor" && (
                                                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

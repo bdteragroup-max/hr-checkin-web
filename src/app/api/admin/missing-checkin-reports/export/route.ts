@@ -16,6 +16,7 @@ function statusLabelThai(status: string): string {
     if (status === "approved") return "HR อนุมัติแล้ว";
     if (status === "pending_hr") return "รอ HR ตรวจสอบ (หัวหน้าอนุมัติแล้ว)";
     if (status === "pending_supervisor") return "รอหัวหน้างานอนุมัติ";
+    if (status === "returned") return "ส่งตีกลับให้แก้ไข (ข้อมูลไม่ครบ)";
     if (status === "rejected") return "ไม่อนุมัติ";
     return status || "-";
 }

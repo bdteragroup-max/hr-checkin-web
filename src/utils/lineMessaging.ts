@@ -3728,11 +3728,14 @@ export async function sendMissingCheckinReportNotification(data: {
     ? "#059669"
     : data.status === "rejected"
     ? "#dc2626"
+    : data.status === "returned"
+    ? "#ea580c"
     : data.status === "pending_hr" ? "#2563eb" : "#d97706";
 
   const statusText = data.status === "pending_supervisor" ? "รอหัวหน้างานอนุมัติ" :
     data.status === "pending_hr" ? "หัวหน้าอนุมัติแล้ว (ส่งต่อ HR)" :
     data.status === "approved" ? "HR อนุมัติเรียบร้อยแล้ว" :
+    data.status === "returned" ? "ส่งตีกลับให้แก้ไข (ข้อมูลไม่ครบ)" :
     data.status === "rejected" ? "ไม่อนุมัติ" : data.status;
 
   const evidenceList = data.evidenceUrls
@@ -3772,6 +3775,22 @@ export async function sendMissingCheckinReportNotification(data: {
         }))
       });
     }
+  }
+
+  if (data.status === "returned") {
+    const appBaseUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://hr-checkin-web.vercel.app").replace(/\/$/, "");
+    footerContents.push({
+      type: "button",
+      style: "primary",
+      color: "#ea580c",
+      height: "sm",
+      margin: "md",
+      action: {
+        type: "uri",
+        label: "✏️ แก้ไขและส่งคำร้องใหม่",
+        uri: `${appBaseUrl}/missing-checkin-report?edit=${encodeURIComponent(data.id)}`
+      }
+    });
   }
 
   if (!data.hideButtons && (data.status === "pending_supervisor" || data.status === "pending_hr")) {
@@ -3918,9 +3937,18 @@ export async function sendMissingCheckinReportNotification(data: {
             type: "box",
             layout: "vertical",
             margin: "xs",
+            backgroundColor: data.status === "returned" ? "#fff7ed" : undefined,
+            cornerRadius: data.status === "returned" ? "8px" : undefined,
+            paddingAll: data.status === "returned" ? "10px" : undefined,
             contents: [
-              { type: "text", text: "หมายเหตุ:", color: "#dc2626", size: "xs", weight: "bold" },
-              { type: "text", text: data.remark, color: "#4b5563", size: "xs", wrap: true, margin: "xs" }
+              {
+                type: "text",
+                text: data.status === "returned" ? "สิ่งที่ต้องแก้ไข (แจ้งจาก HR):" : "หมายเหตุ:",
+                color: data.status === "returned" ? "#c2410c" : "#dc2626",
+                size: "xs",
+                weight: "bold"
+              },
+              { type: "text", text: data.remark, color: "#1f2937", size: "xs", wrap: true, margin: "xs" }
             ]
           }
         ] : [])

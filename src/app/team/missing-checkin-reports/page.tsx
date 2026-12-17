@@ -231,6 +231,7 @@ export default function TeamMissingCheckinReportsPage() {
                                                 <span className={`${styles.statusBadge} ${styles["status_" + (r.status === "pending_hr" ? "pending_admin" : r.status)]}`}>
                                                     {r.status === "pending_hr" ? "อนุมัติแล้ว (ส่งต่อให้ HR)" :
                                                      r.status === "approved" ? "HR อนุมัติเรียบร้อยแล้ว" :
+                                                     r.status === "returned" ? "HR ส่งตีกลับให้พนักงานแก้ไข (ข้อมูลไม่ครบ)" :
                                                      r.status === "rejected" ? "ไม่อนุมัติ" : r.status}
                                                 </span>
                                             </>

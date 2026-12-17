@@ -16,7 +16,9 @@ import {
     ShieldCheckIcon,
     ArrowDownTrayIcon,
     CalendarIcon,
-    ClockIcon
+    ClockIcon,
+    ArrowUturnLeftIcon,
+    ExclamationTriangleIcon
 } from "@heroicons/react/24/outline";
 
 const THAI_MONTHS = [
@@ -101,9 +103,15 @@ export default function AdminMissingCheckinReportsPage() {
 
     function handleActionClick(id: string, status: string) {
         setPendingAction({ id, status });
+        const message =
+            status === "approved"
+                ? "ยืนยันการอนุมัติรับทราบ คำร้องขอเงินคืน (ลงเวลาไม่ครบ) รายการนี้?"
+                : status === "returned"
+                  ? "ส่งตีกลับคำร้องนี้ให้พนักงานแก้ไขเนื่องจากข้อมูลไม่ครบ (กรุณาระบุสิ่งที่ขาดให้ชัดเจน):"
+                  : "ยืนยันการไม่อนุมัติ คำร้องขอเงินคืน (ลงเวลาไม่ครบ) รายการนี้?";
         setAlert({
             visible: true,
-            message: `ยืนยันการ${status === "approved" ? "อนุมัติรับทราบ" : "ไม่อนุมัติ"} คำร้องขอเงินคืน (ลงเวลาไม่ครบ) รายการนี้?`,
+            message,
             type: status === "approved" ? "ok" : "error"
         });
     }
@@ -112,25 +120,43 @@ export default function AdminMissingCheckinReportsPage() {
         if (!pendingAction) return;
         const { id, status } = pendingAction;
 
+        if (status === "returned" && !remark.trim()) {
+            setAlert({
+                visible: true,
+                message: "กรุณาระบุข้อมูลหรือหลักฐานที่ไม่ครบ เพื่อแจ้งให้พนักงานแก้ไขก่อนส่งตีกลับ:",
+                type: "error"
+            });
+            return;
+        }
+
         setSaving(true);
         try {
             const r = await fetch("/api/admin/missing-checkin-reports", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ id, status, remark })
+                body: JSON.stringify({ id, status, remark: remark.trim() })
             });
             const data = await r.json();
             if (data.ok) {
-                setAlert({ visible: true, message: "บันทึกรายการเรียบร้อยแล้ว", type: "ok" });
+                setPendingAction(null);
+                setAlert({
+                    visible: true,
+                    message:
+                        status === "returned"
+                            ? "ส่งตีกลับเอกสารให้พนักงานแก้ไขและแจ้งเตือนทาง LINE เรียบร้อยแล้ว"
+                            : "บันทึกรายการเรียบร้อยแล้ว",
+                    type: "ok"
+                });
                 queryClient.invalidateQueries({ queryKey: ["admin-missing-checkin-reports"] });
             } else {
+                setPendingAction(null);
                 setAlert({ visible: true, message: data.error || "เกิดข้อผิดพลาด", type: "error" });
             }
         } catch (e: any) {
+            setPendingAction(null);
             setAlert({ visible: true, message: e.message, type: "error" });
         } finally {
             setSaving(false);
-            setPendingAction(null);
         }
     }
 
@@ -162,8 +188,18 @@ export default function AdminMissingCheckinReportsPage() {
                 alert={alert}
                 onClose={closeAlert}
                 onConfirmInput={pendingAction ? executeAction : undefined}
-                inputPlaceholder="ระบุหมายเหตุ (ถ้ามี)..."
-                confirmText={pendingAction ? "ยืนยัน" : "ตกลง"}
+                inputPlaceholder={
+                    pendingAction?.status === "returned"
+                        ? "ระบุข้อมูลที่ไม่ครบ เช่น ขาดภาพ Google Timeline / ยอดเงินไม่ตรง..."
+                        : "ระบุหมายเหตุ (ถ้ามี)..."
+                }
+                confirmText={
+                    pendingAction
+                        ? pendingAction.status === "returned"
+                            ? "ส่งตีกลับให้แก้ไข"
+                            : "ยืนยัน"
+                        : "ตกลง"
+                }
             />
 
             {/* ── Header ── */}
@@ -289,6 +325,7 @@ export default function AdminMissingCheckinReportsPage() {
                         <option value="all">ทุกสถานะ</option>
                         <option value="pending_hr">รอ HR ตรวจสอบ (หัวหน้าอนุมัติแล้ว)</option>
                         <option value="pending_supervisor">รอหัวหน้างานอนุมัติ</option>
+                        <option value="returned">ส่งตีกลับให้แก้ไข (ข้อมูลไม่ครบ)</option>
                         <option value="approved">HR อนุมัติแล้ว</option>
                         <option value="rejected">ไม่อนุมัติ</option>
                     </select>
@@ -348,14 +385,14 @@ export default function AdminMissingCheckinReportsPage() {
                         <table className={styles.table} style={{ tableLayout: "fixed", width: "100%", minWidth: 1060 }}>
                             <thead>
                                 <tr>
-                                    <th style={{ width: "12%", textAlign: "center" }}>เลขที่รายการ</th>
-                                    <th style={{ width: "16%", textAlign: "left" }}>พนักงาน</th>
+                                    <th style={{ width: "11%", textAlign: "center" }}>เลขที่รายการ</th>
+                                    <th style={{ width: "15%", textAlign: "left" }}>พนักงาน</th>
                                     <th style={{ width: "12%", textAlign: "center" }}>ประจำรอบเดือน</th>
                                     <th style={{ width: "11%", textAlign: "right" }}>ยอดเงินที่ถูกหัก</th>
-                                    <th style={{ width: "23%", textAlign: "left" }}>รายการวันที่ไม่ได้ลงเวลา & รายละเอียดงาน</th>
+                                    <th style={{ width: "21%", textAlign: "left" }}>รายการวันที่ไม่ได้ลงเวลา & รายละเอียดงาน</th>
                                     <th style={{ width: "10%", textAlign: "center" }}>หลักฐานการทำงาน</th>
-                                    <th style={{ width: "9%", textAlign: "center" }}>สถานะ</th>
-                                    <th style={{ width: "7%", textAlign: "center" }}>จัดการ</th>
+                                    <th style={{ width: "10%", textAlign: "center" }}>สถานะ</th>
+                                    <th style={{ width: "10%", textAlign: "center" }}>จัดการ</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -461,8 +498,20 @@ export default function AdminMissingCheckinReportsPage() {
                                                         </div>
                                                     )}
                                                     {r.hr_remark && (
-                                                        <div style={{ fontSize: 11, color: "var(--text3)", marginTop: 2 }}>
-                                                            หมายเหตุ HR: {r.hr_remark}
+                                                        <div
+                                                            style={{
+                                                                fontSize: 11.5,
+                                                                color: r.status === "returned" ? "#c2410c" : "var(--text3)",
+                                                                background: r.status === "returned" ? "#fff7ed" : "transparent",
+                                                                border: r.status === "returned" ? "1px solid #fed7aa" : "none",
+                                                                borderRadius: r.status === "returned" ? 6 : 0,
+                                                                padding: r.status === "returned" ? "4px 8px" : 0,
+                                                                fontWeight: r.status === "returned" ? 700 : 500,
+                                                                marginTop: 4
+                                                            }}
+                                                        >
+                                                            {r.status === "returned" ? "เหตุผลที่ตีกลับ (HR): " : "หมายเหตุ HR: "}
+                                                            {r.hr_remark}
                                                         </div>
                                                     )}
                                                 </td>
@@ -502,12 +551,33 @@ export default function AdminMissingCheckinReportsPage() {
                                                 {/* 6. สถานะ */}
                                                 <td style={{ textAlign: "center", verticalAlign: "middle" }}>
                                                     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
-                                                        <span className={getStatusBadge(r.status)} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 4 }}>
-                                                            {r.status === "pending_hr" ? <><ShieldCheckIcon width={14} /> รอ HR</> :
-                                                             r.status === "pending_supervisor" ? <><UserGroupIcon width={14} /> รอหัวหน้า</> :
-                                                             r.status === "approved" ? <><CheckCircleIcon width={14} /> อนุมัติแล้ว</> :
-                                                             <><XCircleIcon width={14} /> ไม่อนุมัติ</>}
-                                                        </span>
+                                                        {r.status === "returned" ? (
+                                                            <span
+                                                                style={{
+                                                                    display: "inline-flex",
+                                                                    alignItems: "center",
+                                                                    justifyContent: "center",
+                                                                    gap: 4,
+                                                                    padding: "4px 10px",
+                                                                    borderRadius: 999,
+                                                                    fontSize: 11.5,
+                                                                    fontWeight: 700,
+                                                                    background: "#fff7ed",
+                                                                    color: "#c2410c",
+                                                                    border: "1px solid #fdba74",
+                                                                    whiteSpace: "nowrap"
+                                                                }}
+                                                            >
+                                                                <ExclamationTriangleIcon width={14} /> ส่งตีกลับ (รอแก้ไข)
+                                                            </span>
+                                                        ) : (
+                                                            <span className={getStatusBadge(r.status)} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 4 }}>
+                                                                {r.status === "pending_hr" ? <><ShieldCheckIcon width={14} /> รอ HR</> :
+                                                                 r.status === "pending_supervisor" ? <><UserGroupIcon width={14} /> รอหัวหน้า</> :
+                                                                 r.status === "approved" ? <><CheckCircleIcon width={14} /> อนุมัติแล้ว</> :
+                                                                 <><XCircleIcon width={14} /> ไม่อนุมัติ</>}
+                                                            </span>
+                                                        )}
                                                         {r.hr_approved_by && (
                                                             <div style={{ fontSize: 10, color: "var(--text4)", marginTop: 5 }}>
                                                                 โดย {r.hr_approved_by}
@@ -519,8 +589,9 @@ export default function AdminMissingCheckinReportsPage() {
                                                 {/* 7. จัดการ */}
                                                 <td style={{ textAlign: "center", verticalAlign: "middle" }}>
                                                     {r.status === "pending_hr" ? (
-                                                        <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+                                                        <div style={{ display: "flex", gap: 6, justifyContent: "center", alignItems: "center" }}>
                                                             <button
+                                                                type="button"
                                                                 onClick={() => handleActionClick(r.id, "approved")}
                                                                 className={styles.btnApprove}
                                                                 title="อนุมัติ"
@@ -528,6 +599,27 @@ export default function AdminMissingCheckinReportsPage() {
                                                                 <CheckIcon width={16} />
                                                             </button>
                                                             <button
+                                                                type="button"
+                                                                onClick={() => handleActionClick(r.id, "returned")}
+                                                                title="ส่งตีกลับให้พนักงานแก้ไข (ข้อมูลไม่ครบ)"
+                                                                style={{
+                                                                    width: 32,
+                                                                    height: 32,
+                                                                    borderRadius: 8,
+                                                                    border: "1px solid #fdba74",
+                                                                    background: "#fff7ed",
+                                                                    color: "#c2410c",
+                                                                    display: "inline-flex",
+                                                                    alignItems: "center",
+                                                                    justifyContent: "center",
+                                                                    cursor: "pointer",
+                                                                    transition: "all 0.15s"
+                                                                }}
+                                                            >
+                                                                <ArrowUturnLeftIcon width={15} strokeWidth={2.3} />
+                                                            </button>
+                                                            <button
+                                                                type="button"
                                                                 onClick={() => handleActionClick(r.id, "rejected")}
                                                                 className={styles.btnReject}
                                                                 title="ไม่อนุมัติ"
@@ -535,9 +627,36 @@ export default function AdminMissingCheckinReportsPage() {
                                                                 <XCircleIcon width={16} />
                                                             </button>
                                                         </div>
+                                                    ) : r.status === "pending_supervisor" ? (
+                                                        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+                                                            <span style={{ fontSize: 10.5, color: "var(--text5)", fontWeight: 500 }}>
+                                                                รอหัวหน้าอนุมัติ
+                                                            </span>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleActionClick(r.id, "returned")}
+                                                                title="ส่งตีกลับให้พนักงานแก้ไข (ข้อมูลไม่ครบ)"
+                                                                style={{
+                                                                    padding: "3px 8px",
+                                                                    borderRadius: 6,
+                                                                    border: "1px solid #fdba74",
+                                                                    background: "#fff7ed",
+                                                                    color: "#c2410c",
+                                                                    fontSize: 11,
+                                                                    fontWeight: 700,
+                                                                    display: "inline-flex",
+                                                                    alignItems: "center",
+                                                                    gap: 4,
+                                                                    cursor: "pointer"
+                                                                }}
+                                                            >
+                                                                <ArrowUturnLeftIcon width={12} strokeWidth={2.3} />
+                                                                <span>ตีกลับ</span>
+                                                            </button>
+                                                        </div>
                                                     ) : (
-                                                        <span style={{ fontSize: 11, color: "var(--text5)", fontWeight: 500 }}>
-                                                            {r.status === "pending_supervisor" ? "รอหัวหน้าอนุมัติ" : "ดำเนินการแล้ว"}
+                                                        <span style={{ fontSize: 11, color: r.status === "returned" ? "#c2410c" : "var(--text5)", fontWeight: 600 }}>
+                                                            {r.status === "returned" ? "รอพนักงานแก้ไข" : "ดำเนินการแล้ว"}
                                                         </span>
                                                     )}
                                                 </td>

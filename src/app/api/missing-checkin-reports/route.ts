@@ -466,7 +466,8 @@ export async function PUT(request: Request) {
             return NextResponse.json({ ok: false, error: "ไม่พบรายการเอกสารที่ต้องการแก้ไข" }, { status: 404 });
         }
 
-        if (existing.status !== "pending_supervisor") {
+        const wasReturned = existing.status === "returned";
+        if (existing.status !== "pending_supervisor" && !wasReturned) {
             return NextResponse.json({ ok: false, error: "ไม่สามารถแก้ไขได้ เนื่องจากเอกสารได้รับการพิจารณาไปแล้ว" }, { status: 400 });
         }
 
@@ -518,6 +519,24 @@ export async function PUT(request: Request) {
         const summary = buildCombinedSummaryFromItems(rawItems, periodMonth);
         const reportItemsJson = JSON.stringify(summary.sortedItems);
 
+        const emp = wasReturned
+            ? await prisma.employees.findUnique({
+                  where: { emp_id: user.emp_id },
+                  select: {
+                      name: true,
+                      nickname: true,
+                      line_user_id: true,
+                      supervisor_id: true,
+                      supervisor: { select: { name: true, nickname: true, line_user_id: true } },
+                      secondary_supervisor: { select: { name: true, nickname: true, line_user_id: true } }
+                  }
+              })
+            : null;
+
+        const nextStatus = wasReturned
+            ? (existing.supervisor_approved_at || !emp?.supervisor_id ? "pending_hr" : "pending_supervisor")
+            : existing.status;
+
         await prisma.$executeRawUnsafe(
             `UPDATE "missing_checkin_reports"
              SET "period_month" = $1,
@@ -528,8 +547,9 @@ export async function PUT(request: Request) {
                  "check_out_time" = $6,
                  "work_details" = $7,
                  "evidence_urls" = $8,
+                 "status" = $9,
                  "updated_at" = NOW()
-             WHERE "id" = $9 AND "emp_id" = $10`,
+             WHERE "id" = $10 AND "emp_id" = $11`,
             periodMonth,
             reportItemsJson,
             deductedAmount,
@@ -538,11 +558,64 @@ export async function PUT(request: Request) {
             summary.firstOut,
             summary.combinedDetails,
             evidence_urls,
+            nextStatus,
             id,
             user.emp_id
         );
 
-        return NextResponse.json({ ok: true, doc_no: existing.doc_no });
+        // Notify HR or Supervisor via LINE when a returned report is corrected and resubmitted
+        if (wasReturned) {
+            try {
+                const { sendMissingCheckinReportNotification } = await import("@/utils/lineMessaging");
+                const { formatName } = await import("@/utils/formatName");
+                const empDisplayName = formatName(emp?.name || user.emp_id, emp?.nickname);
+                const resubmitNote = existing.hr_remark
+                    ? `พนักงานแก้ไขข้อมูลที่ถูกตีกลับเรียบร้อยแล้ว (เหตุผลเดิม: ${existing.hr_remark})`
+                    : "พนักงานแก้ไขข้อมูลที่ถูกตีกลับและส่งกลับมาตรวจสอบใหม่แล้ว";
+
+                if (nextStatus === "pending_hr" && process.env.HR_LINE_USER_ID) {
+                    const hrIds = process.env.HR_LINE_USER_ID.split(",").map(s => s.trim()).filter(Boolean);
+                    await sendMissingCheckinReportNotification({
+                        id,
+                        docNo: existing.doc_no,
+                        employeeName: empDisplayName,
+                        workDate: summary.workDateLabel,
+                        checkInTime: summary.firstIn,
+                        checkOutTime: summary.firstOut,
+                        timeSummaryLabel: summary.timeLabel,
+                        deductedAmount,
+                        workDetails: summary.combinedDetails,
+                        evidenceUrls: evidence_urls,
+                        status: "pending_hr",
+                        remark: resubmitNote
+                    }, hrIds);
+                } else if (nextStatus === "pending_supervisor") {
+                    const supIds: string[] = [];
+                    if (emp?.supervisor?.line_user_id) supIds.push(emp.supervisor.line_user_id);
+                    if (emp?.secondary_supervisor?.line_user_id) supIds.push(emp.secondary_supervisor.line_user_id);
+                    if (supIds.length > 0) {
+                        await sendMissingCheckinReportNotification({
+                            id,
+                            docNo: existing.doc_no,
+                            employeeName: empDisplayName,
+                            workDate: summary.workDateLabel,
+                            checkInTime: summary.firstIn,
+                            checkOutTime: summary.firstOut,
+                            timeSummaryLabel: summary.timeLabel,
+                            deductedAmount,
+                            workDetails: summary.combinedDetails,
+                            evidenceUrls: evidence_urls,
+                            status: "pending_supervisor",
+                            remark: resubmitNote
+                        }, supIds);
+                    }
+                }
+            } catch (notifyErr) {
+                console.error("Resubmitted missing-checkin notification error:", notifyErr);
+            }
+        }
+
+        return NextResponse.json({ ok: true, doc_no: existing.doc_no, status: nextStatus, resubmitted: wasReturned });
     } catch (e: any) {
         console.error("PUT missing-checkin-reports error:", e);
         return NextResponse.json({ ok: false, error: e.message }, { status: 500 });
