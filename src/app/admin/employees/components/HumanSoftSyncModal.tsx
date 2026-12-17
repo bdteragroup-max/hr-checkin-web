@@ -305,7 +305,7 @@ export default function HumanSoftSyncModal({
                         /* Preview Stage */
                         <>
                             {/* Stats */}
-                            <div className={styles.statsGrid} style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
+                            <div className={styles.statsGrid}>
                                 <div className={styles.statCard}>
                                     <span className={styles.statLabel}>ทั้งหมดใน HumanSoft</span>
                                     <span className={styles.statValue}>{totalHumanSoft} คน</span>
@@ -474,13 +474,13 @@ export default function HumanSoftSyncModal({
                                                     title={isAllFilteredSelected ? "ยกเลิกเลือกรายการในหน้านี้" : "เลือกทั้งหมดในหน้านี้"}
                                                 />
                                             </th>
-                                            <th>รหัส</th>
-                                            <th>ชื่อ-นามสกุล</th>
-                                            <th>แผนก</th>
-                                            <th>ตำแหน่ง</th>
-                                            <th>สาขา</th>
-                                            <th>สังกัด</th>
-                                            <th>สถานะ</th>
+                                            <th style={{ width: 92 }}>รหัส</th>
+                                            <th style={{ minWidth: 185 }}>ชื่อ-นามสกุล</th>
+                                            <th style={{ minWidth: 135 }}>แผนก</th>
+                                            <th style={{ minWidth: 165 }}>ตำแหน่ง</th>
+                                            <th style={{ width: 135 }}>สาขา</th>
+                                            <th style={{ minWidth: 155 }}>สังกัด</th>
+                                            <th style={{ minWidth: 220 }}>สถานะ</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -508,11 +508,11 @@ export default function HumanSoftSyncModal({
                                                                 onChange={() => toggleSelectOne(item.emp_id)}
                                                             />
                                                         </td>
-                                                        <td style={{ fontWeight: 700 }}>{item.emp_id}</td>
-                                                        <td>{item.name}</td>
+                                                        <td style={{ fontWeight: 700, whiteSpace: "nowrap" }}>{item.emp_id}</td>
+                                                        <td style={{ fontWeight: 600, color: "#0f172a" }}>{item.name}</td>
                                                         <td>{item.department}</td>
                                                         <td>{item.position}</td>
-                                                        <td>
+                                                        <td style={{ whiteSpace: "nowrap" }}>
                                                             <span style={{
                                                                 fontSize: 12,
                                                                 fontWeight: 600,
@@ -532,42 +532,44 @@ export default function HumanSoftSyncModal({
                                                             </span>
                                                         </td>
                                                         <td>
-                                                            {item.is_new ? (
-                                                                <span className={styles.badgeNew}>
-                                                                    <UserPlusIcon width={13} height={13} />
-                                                                    พนักงานใหม่
-                                                                </span>
-                                                            ) : (
-                                                                <span className={styles.badgeExisting}>
-                                                                    มีในระบบแล้ว
-                                                                </span>
-                                                            )}
-                                                            {!item.is_active && (
-                                                                item.is_status_changed_to_resigned ? (
-                                                                    <span className={styles.badgeResigned} style={{ marginLeft: 4, fontWeight: 700 }}>
-                                                                        เพิ่งลาออก • รอซิงค์พ้นสภาพ
-                                                                        {item.resignation_date ? ` (${item.resignation_date})` : ""}
+                                                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                                                {item.is_new ? (
+                                                                    <span className={styles.badgeNew}>
+                                                                        <UserPlusIcon width={13} height={13} />
+                                                                        พนักงานใหม่
                                                                     </span>
                                                                 ) : (
-                                                                    <span
-                                                                        style={{
-                                                                            marginLeft: 4,
-                                                                            display: "inline-flex",
-                                                                            alignItems: "center",
-                                                                            padding: "2px 8px",
-                                                                            borderRadius: 999,
-                                                                            fontSize: 11,
-                                                                            fontWeight: 600,
-                                                                            background: "#f1f5f9",
-                                                                            color: "#64748b",
-                                                                            border: "1px solid #cbd5e1"
-                                                                        }}
-                                                                    >
-                                                                        อัปเดตพ้นสภาพแล้ว
-                                                                        {item.resignation_date ? ` (${item.resignation_date})` : ""}
+                                                                    <span className={styles.badgeExisting}>
+                                                                        มีในระบบแล้ว
                                                                     </span>
-                                                                )
-                                                            )}
+                                                                )}
+                                                                {!item.is_active && (
+                                                                    item.is_status_changed_to_resigned ? (
+                                                                        <span className={styles.badgeResigned} style={{ fontWeight: 700 }}>
+                                                                            เพิ่งลาออก • รอซิงค์พ้นสภาพ
+                                                                            {item.resignation_date ? ` (${item.resignation_date})` : ""}
+                                                                        </span>
+                                                                    ) : (
+                                                                        <span
+                                                                            style={{
+                                                                                display: "inline-flex",
+                                                                                alignItems: "center",
+                                                                                padding: "3px 9px",
+                                                                                borderRadius: 999,
+                                                                                fontSize: 11,
+                                                                                fontWeight: 600,
+                                                                                background: "#f1f5f9",
+                                                                                color: "#64748b",
+                                                                                border: "1px solid #cbd5e1",
+                                                                                whiteSpace: "nowrap"
+                                                                            }}
+                                                                        >
+                                                                            อัปเดตพ้นสภาพแล้ว
+                                                                            {item.resignation_date ? ` (${item.resignation_date})` : ""}
+                                                                        </span>
+                                                                    )
+                                                                )}
+                                                            </div>
                                                         </td>
                                                     </tr>
                                                 );

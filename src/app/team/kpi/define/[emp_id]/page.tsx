@@ -13,7 +13,8 @@ import {
     PlusIcon,
     TrashIcon,
     CheckCircleIcon,
-    ExclamationTriangleIcon
+    ExclamationTriangleIcon,
+    ArrowDownTrayIcon
 } from "@heroicons/react/24/solid";
 import styles from "./page.module.css";
 
@@ -65,6 +66,7 @@ export default function KPIDefinePage() {
     );
     const [currentRound, setCurrentRound] = useState<number>(1);
     const [isReadOnly, setIsReadOnly] = useState(false);
+    const [existingEvalId, setExistingEvalId] = useState<number | null>(null);
 
     const buildStandardAnnualItems = (isLeader: boolean): KPIItem[] => {
         const commonItems: KPIItem[] = [
@@ -110,6 +112,7 @@ export default function KPIDefinePage() {
         });
 
         if (existingAnnual) {
+            setExistingEvalId(existingAnnual.id);
             setIsReadOnly(existingAnnual.status !== "draft" && existingAnnual.status !== "pending_employee");
             setItems(existingAnnual.items || []);
             if (existingAnnual.period_start) setPeriodStart(existingAnnual.period_start.split("T")[0]);
@@ -117,6 +120,7 @@ export default function KPIDefinePage() {
             return;
         }
 
+        setExistingEvalId(null);
         setIsReadOnly(false);
         if (isYearEnd) {
             setPeriodStart(`${targetYear}-07-01`);
@@ -428,9 +432,33 @@ export default function KPIDefinePage() {
                     <h1 className={styles.heroH1}>
                         {category === "ANNUAL" ? "นิยาม KPI ประจำปี" : (category === "MONTHLY" ? "นิยาม KPI ประจำเดือน" : "นิยาม KPI ทดลองงาน")}
                     </h1>
-                    <button onClick={() => router.back()} className={styles.btnBack}>
-                        <ChevronLeftIcon width={14} /> ย้อนกลับ
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        {category === "ANNUAL" && existingEvalId && (
+                            <a
+                                href={`/api/admin/kpi/excel/${existingEvalId}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                    padding: '8px 14px',
+                                    borderRadius: 10,
+                                    background: '#10b981',
+                                    color: '#ffffff',
+                                    fontSize: 13,
+                                    fontWeight: 700,
+                                    textDecoration: 'none',
+                                    boxShadow: '0 1px 2px rgba(16, 185, 129, 0.25)'
+                                }}
+                            >
+                                <ArrowDownTrayIcon width={15} /> ดาวน์โหลด Excel รายบุคคล
+                            </a>
+                        )}
+                        <button onClick={() => router.back()} className={styles.btnBack}>
+                            <ChevronLeftIcon width={14} /> ย้อนกลับ
+                        </button>
+                    </div>
                 </div>
 
                 {/* ── SECTION 1: INFO ── */}

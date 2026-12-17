@@ -18,6 +18,7 @@ import {
 import { Camera, RotateCcw, ArrowRight, Loader2, Copy, Check } from "lucide-react";
 import { formatTimeFull24h, formatDateThai, formatDateShortThai } from "@/utils/time";
 import BirthdayBanner from "@/components/BirthdayBanner";
+import { acquireCheckinBotProof } from "@/utils/antiBotClient";
 
 /* ──────────────────────────────────────────
    TYPES
@@ -535,7 +536,10 @@ export default function OffsiteCheckinPage() {
             });
             const fd = new FormData();
             fd.append("file", blob, "offsite.jpg");
-            const up = await fetch("/api/upload", { method: "POST", body: fd });
+            const [up, botProof] = await Promise.all([
+                fetch("/api/upload", { method: "POST", body: fd }),
+                acquireCheckinBotProof(),
+            ]);
             const upData = await up.json();
             if (!up.ok) throw new Error(upData.error || "UPLOAD_FAILED");
 
@@ -551,10 +555,11 @@ export default function OffsiteCheckinPage() {
                     photo_url: upData.url,
                     emp_id: me?.emp_id, name: me?.name,
                     remark: actualRemark,
+                    _botProof: botProof,
                 }),
             });
             const dbData = await r.json();
-            if (!r.ok) throw new Error(dbData.error || "DB_ERROR");
+            if (!r.ok) throw new Error(dbData.message || dbData.error || "DB_ERROR");
 
             // Calculate duration for shared message if it's an OUT
             let stayDuration = "";

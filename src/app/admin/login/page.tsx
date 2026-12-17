@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import styles from "./page.module.css";
+import { collectClientBotSignals } from "@/utils/antiBotClient";
 import { 
     UserIcon, 
     LockClosedIcon, 
@@ -16,6 +17,7 @@ export default function LoginPage() {
     const router = useRouter();
     const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
+    const [honeypot, setHoneypot] = useState("");
     const [showPass, setShowPass] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
@@ -32,11 +34,20 @@ export default function LoginPage() {
             const res = await fetch("/api/admin/login", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ username, password }),
+                body: JSON.stringify({
+                    username,
+                    password,
+                    website_url: honeypot,
+                    _botSignals: collectClientBotSignals(),
+                }),
             });
             const data = await res.json();
             if (res.ok && data.ok) {
                 router.push("/admin");
+            } else if (data?.error === "TOO_MANY_ATTEMPTS" || data?.error === "RATE_LIMITED") {
+                setError(data.message || "ทำรายการผิดพลาดเกินกำหนด กรุณารอสักครู่แล้วลองใหม่");
+            } else if (data?.error === "BOT_DETECTED" || data?.error === "BOT_ACCESS_DENIED") {
+                setError("ระบบปฏิเสธการเข้าถึงอัตโนมัติ");
             } else {
                 setError(data.message || "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
             }
@@ -71,6 +82,29 @@ export default function LoginPage() {
 
                         {/* Form Section */}
                         <form className={styles.form} onSubmit={handleLogin} noValidate>
+                            <div
+                                aria-hidden="true"
+                                style={{
+                                    position: "absolute",
+                                    left: "-9999px",
+                                    width: "1px",
+                                    height: "1px",
+                                    overflow: "hidden",
+                                    opacity: 0,
+                                    pointerEvents: "none",
+                                }}
+                            >
+                                <label htmlFor="admin_website_url">Website</label>
+                                <input
+                                    id="admin_website_url"
+                                    name="website_url"
+                                    type="text"
+                                    tabIndex={-1}
+                                    autoComplete="off"
+                                    value={honeypot}
+                                    onChange={(e) => setHoneypot(e.target.value)}
+                                />
+                            </div>
                             <div className={styles.inputGroup}>
                                 <label htmlFor="username">Username</label>
                                 <div className={styles.inputWrapper}>

@@ -198,13 +198,15 @@ export async function GET(req: Request) {
         const allHolidays = await (prisma as any).holidays.findMany({ select: { date: true } });
         const holidayDateStrings = new Set(allHolidays.map((h: any) => new Date(h.date).toISOString().split('T')[0]));
 
-        // Process data
-        let rowIndex = 3;
+        // Pre-compute evaluation periods for all filtered employees and determine global [minPeriodStart, maxPeriodEnd]
+        // so we can fetch checkins, leaves, and warnings in 3 bulk queries instead of 3 * N sequential queries!
+        const empPeriods = new Map<string, { periodStart: Date; periodEnd: Date }>();
+        let globalMinStart: Date | null = null;
+        let globalMaxEnd: Date | null = null;
 
         for (const emp of filteredEmployees) {
             const ev = evalMap.get(emp.emp_id);
-            
-            // Determine Default Period Start/End based on session
+
             let periodStart = new Date(evalYear, 0, 1);
             let periodEnd = new Date(evalYear, 11, 31, 23, 59, 59);
 
@@ -214,12 +216,13 @@ export async function GET(req: Request) {
                 periodStart = new Date(evalYear, 6, 1); // July 1
                 periodEnd = new Date(evalYear, 11, 31, 23, 59, 59);
             }
-            
-            // If the DB evaluation explicitly has dates, use those instead
-            if (ev?.period_start) periodStart = new Date(ev.period_start);
-            if (ev?.period_end) periodEnd = new Date(ev.period_end);
 
-            // Override with explicit date filters if provided
+            if (ev?.period_start) periodStart = new Date(ev.period_start);
+            if (ev?.period_end) {
+                periodEnd = new Date(ev.period_end);
+                periodEnd.setHours(23, 59, 59, 999);
+            }
+
             if (startDateParam) {
                 periodStart = new Date(startDateParam);
                 periodStart.setHours(0, 0, 0, 0);
@@ -228,6 +231,71 @@ export async function GET(req: Request) {
                 periodEnd = new Date(endDateParam);
                 periodEnd.setHours(23, 59, 59, 999);
             }
+
+            empPeriods.set(emp.emp_id, { periodStart, periodEnd });
+            if (!globalMinStart || periodStart < globalMinStart) globalMinStart = periodStart;
+            if (!globalMaxEnd || periodEnd > globalMaxEnd) globalMaxEnd = periodEnd;
+        }
+
+        const filteredEmpIds = filteredEmployees.map((e: any) => e.emp_id);
+        const lateCheckinsByEmp = new Map<string, any[]>();
+        const leavesByEmp = new Map<string, any[]>();
+        const warningsByEmp = new Map<string, any[]>();
+
+        if (filteredEmpIds.length > 0 && globalMinStart && globalMaxEnd) {
+            const [allLateCheckins, allApprovedLeaves, allWarnings] = await Promise.all([
+                (prisma as any).checkins.findMany({
+                    where: {
+                        emp_id: { in: filteredEmpIds },
+                        date_key: { gte: globalMinStart, lte: globalMaxEnd },
+                        OR: [
+                            { late_status: 'late' },
+                            { late_min: { gt: 0 } }
+                        ]
+                    },
+                    select: { emp_id: true, late_status: true, late_min: true, date_key: true }
+                }),
+                (prisma as any).leave_requests.findMany({
+                    where: {
+                        emp_id: { in: filteredEmpIds },
+                        status: "approved",
+                        start_date: { lte: globalMaxEnd },
+                        end_date: { gte: globalMinStart }
+                    },
+                    select: { emp_id: true, leave_type_id: true, minutes: true, start_date: true, end_date: true }
+                }),
+                (prisma as any).employee_warnings.findMany({
+                    where: {
+                        emp_id: { in: filteredEmpIds },
+                        date: { gte: globalMinStart, lte: globalMaxEnd }
+                    },
+                    select: { emp_id: true, date: true, reason: true }
+                })
+            ]);
+
+            for (const c of allLateCheckins) {
+                const list = lateCheckinsByEmp.get(c.emp_id) || [];
+                list.push(c);
+                lateCheckinsByEmp.set(c.emp_id, list);
+            }
+            for (const l of allApprovedLeaves) {
+                const list = leavesByEmp.get(l.emp_id) || [];
+                list.push(l);
+                leavesByEmp.set(l.emp_id, list);
+            }
+            for (const w of allWarnings) {
+                const list = warningsByEmp.get(w.emp_id) || [];
+                list.push(w);
+                warningsByEmp.set(w.emp_id, list);
+            }
+        }
+
+        // Process data in memory (zero N+1 DB calls)
+        let rowIndex = 3;
+
+        for (const emp of filteredEmployees) {
+            const ev = evalMap.get(emp.emp_id);
+            const { periodStart, periodEnd } = empPeriods.get(emp.emp_id)!;
 
             // Calculate Working Days (excluding Sundays and Holidays)
             let effectiveStart = periodStart;
@@ -257,34 +325,17 @@ export async function GET(req: Request) {
             
             const workingHours = workingDays * 8;
 
-            // Fetch Checkins (Lateness)
-            const checkins = await (prisma as any).checkins.findMany({
-                where: {
-                    emp_id: emp.emp_id,
-                    date_key: {
-                        gte: periodStart,
-                        lte: periodEnd
-                    }
-                },
-                select: { late_status: true, late_min: true, date_key: true }
-            });
-
-            const lateCheckins = checkins.filter((c: any) => c.late_status === 'late' || (c.late_min && c.late_min > 0));
+            // Filter pre-fetched late checkins to this employee's exact [periodStart, periodEnd]
+            const empLateRaw = lateCheckinsByEmp.get(emp.emp_id) || [];
+            const lateCheckins = empLateRaw.filter((c: any) => c.date_key >= periodStart && c.date_key <= periodEnd);
             const lateTimes = lateCheckins.length;
             const lateMinutes = lateCheckins.reduce((sum: number, c: any) => sum + (c.late_min || 0), 0);
             const uniqueLateDates = new Set(lateCheckins.map((c: any) => c.date_key.toISOString()));
             const lateDays = uniqueLateDates.size;
 
-            // Fetch Leaves
-            const leaves = await (prisma as any).leave_requests.findMany({
-                where: {
-                    emp_id: emp.emp_id,
-                    status: "approved",
-                    start_date: { lte: periodEnd },
-                    end_date: { gte: periodStart }
-                },
-                select: { leave_type_id: true, minutes: true, start_date: true, end_date: true }
-            });
+            // Filter pre-fetched approved leaves to this employee's exact [periodStart, periodEnd]
+            const empLeavesRaw = leavesByEmp.get(emp.emp_id) || [];
+            const leaves = empLeavesRaw.filter((l: any) => l.start_date <= periodEnd && l.end_date >= periodStart);
 
             let sickLeaveMins = 0;
             let businessLeaveMins = 0;
@@ -333,16 +384,9 @@ export async function GET(req: Request) {
             if (actualWorkingHours < 0) actualWorkingHours = 0;
             const actualWorkingDays = Number((actualWorkingHours / 8).toFixed(2));
 
-            // Fetch Warnings
-            const warnings = await (prisma as any).employee_warnings.findMany({
-                where: {
-                    emp_id: emp.emp_id,
-                    date: {
-                        gte: periodStart,
-                        lte: periodEnd
-                    }
-                }
-            });
+            // Filter pre-fetched warnings to this employee's exact [periodStart, periodEnd]
+            const empWarningsRaw = warningsByEmp.get(emp.emp_id) || [];
+            const warnings = empWarningsRaw.filter((w: any) => w.date >= periodStart && w.date <= periodEnd);
             const warningText = warnings.length > 0 ? `${warnings.length} ใบ / ${warnings.map((w: any) => w.reason).join(', ')}` : "-";
 
             // Formatting

@@ -22,6 +22,7 @@ import {
 import { Camera, RotateCcw, ArrowRight, X, Play, Square, LogIn, LogOut, Loader2, Copy, Check } from "lucide-react";
 import { formatTime24h, formatTimeFull24h, formatDateShortThai } from "@/utils/time";
 import BirthdayBanner from "@/components/BirthdayBanner";
+import { acquireCheckinBotProof } from "@/utils/antiBotClient";
 
 /* ──────────────────────────────────────────
    CONFIG 
@@ -681,7 +682,10 @@ export default function ProjectCheckinPage() {
             });
             const fd = new FormData();
             fd.append("file", blob, "checkin.jpg");
-            const up = await fetch("/api/upload", { method: "POST", body: fd });
+            const [up, botProof] = await Promise.all([
+                fetch("/api/upload", { method: "POST", body: fd }),
+                acquireCheckinBotProof(),
+            ]);
             const upData = await up.json();
             if (!up.ok) throw new Error(upData.error || "UPLOAD_FAILED");
 
@@ -696,11 +700,12 @@ export default function ProjectCheckinPage() {
                     emp_id: me?.emp_id, name: me?.name,
                     project_name: selectedCustomer?.name,
                     customer_id: selectedCustomer?.id,
-                    remark
+                    remark,
+                    _botProof: botProof,
                 }),
             });
             const dbData = await r.json();
-            if (!r.ok) throw new Error(dbData.error || "DB_ERROR");
+            if (!r.ok) throw new Error(dbData.message || dbData.error || "DB_ERROR");
 
             // Calculate duration for shared message if it's an OUT
             let stayDuration = "";

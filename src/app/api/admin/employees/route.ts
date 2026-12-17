@@ -140,7 +140,7 @@ export async function GET(req: Request) {
 
             const list = await prisma.employees.findMany({
                 where: minWhere,
-                select: { emp_id: true, name: true, nickname: true, birth_date: true, is_active: true, is_checkin_exempt: true },
+                select: { emp_id: true, name: true, nickname: true, branch_id: true, birth_date: true, is_active: true, is_checkin_exempt: true },
             });
             const formattedList = list.map(emp => {
                 let finalName = emp.name;
@@ -180,14 +180,9 @@ export async function GET(req: Request) {
 
         const where: any = conditions.length > 0 ? { AND: conditions } : {};
 
-        const countBase = (extra: any) => {
-            if (subordinateFilter.OR) {
-                return { AND: [subordinateFilter, extra] };
-            }
-            return extra;
-        };
+        const baseScopeWhere: any = subordinateFilter.OR ? subordinateFilter : {};
 
-        const [list, total, activeCount, inactiveCount, trialCount, incompleteCount] = await prisma.$transaction([
+        const [list, totalCountIfPaged, statusRows, rawCoEvals] = await Promise.all([
             prisma.employees.findMany({
                 where,
                 orderBy: { created_at: "desc" },
@@ -242,19 +237,35 @@ export async function GET(req: Request) {
                     allowance_mode: true,
                 },
             }),
-            prisma.employees.count({ where }),
-            prisma.employees.count({ where: countBase({ is_active: true }) }),
-            prisma.employees.count({ where: countBase({ is_active: false }) }),
-            prisma.employees.count({ where: countBase({ is_active: true, is_on_trial: true }) }),
-            prisma.employees.count({ where: countBase({ is_onboarding_complete: false }) })
+            isAll ? Promise.resolve<number | null>(null) : prisma.employees.count({ where }),
+            prisma.employees.findMany({
+                where: baseScopeWhere,
+                select: { is_active: true, is_on_trial: true, is_onboarding_complete: true }
+            }),
+            prisma.$queryRawUnsafe(
+                `SELECT ece.employee_id, ece.evaluator_id, ece.order_no, emp.name, emp.nickname 
+                 FROM employee_co_evaluators ece
+                 LEFT JOIN employees emp ON emp.emp_id = ece.evaluator_id
+                 ORDER BY ece.order_no ASC;`
+            ).catch(() => [])
         ]);
 
-        const allCoEvals: any[] = ((await prisma.$queryRawUnsafe(
-            `SELECT ece.employee_id, ece.evaluator_id, ece.order_no, emp.name, emp.nickname 
-             FROM employee_co_evaluators ece
-             LEFT JOIN employees emp ON emp.emp_id = ece.evaluator_id
-             ORDER BY ece.order_no ASC;`
-        ).catch(() => [])) as any[]) || [];
+        const total = totalCountIfPaged ?? list.length;
+        let activeCount = 0;
+        let inactiveCount = 0;
+        let trialCount = 0;
+        let incompleteCount = 0;
+        for (const s of statusRows) {
+            if (s.is_active) {
+                activeCount++;
+                if (s.is_on_trial) trialCount++;
+            } else {
+                inactiveCount++;
+            }
+            if (!s.is_onboarding_complete) incompleteCount++;
+        }
+
+        const allCoEvals: any[] = (rawCoEvals as any[]) || [];
 
         const coEvalMap = new Map<string, any[]>();
         for (const row of allCoEvals) {

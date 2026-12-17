@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import { signToken } from "@/lib/jwt";
+import { isAutomatedBotUserAgent } from "@/lib/botGuard";
 
 export const runtime = "nodejs";
 
@@ -12,7 +13,25 @@ function getIp(req: Request) {
 }
 
 export async function POST(req: Request) {
+    const uaCheck = isAutomatedBotUserAgent(req.headers.get("user-agent"), true);
+    if (uaCheck.isBot) {
+        return NextResponse.json({ error: "BOT_DETECTED" }, { status: 403 });
+    }
+
     const body = await req.json().catch(() => ({}));
+    if (body?.website_url && String(body.website_url).trim().length > 0) {
+        return NextResponse.json({ error: "BOT_DETECTED" }, { status: 403 });
+    }
+    const botSignals = body?._botSignals;
+    if (
+        botSignals &&
+        (botSignals.webdriver === true ||
+            (Array.isArray(botSignals.automationFlags) &&
+                botSignals.automationFlags.length > 0))
+    ) {
+        return NextResponse.json({ error: "BOT_DETECTED" }, { status: 403 });
+    }
+
     const username = String(body?.username || "").trim();
     const password = String(body?.password || "");
 

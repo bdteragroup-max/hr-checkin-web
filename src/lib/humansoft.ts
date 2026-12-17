@@ -355,7 +355,7 @@ export async function fetchHumanSoftAttendance(params: {
 
     try {
         const url = `${getBaseUrl()}/api/v1/open-apis/salary/get-data-filter?path_action=search_time_attendance_full`;
-        const pageSize = 100;
+        const pageSize = 250;
         let page = 1;
         const allRecords: any[] = [];
         let totalRecords = 0;
@@ -403,78 +403,15 @@ export async function fetchHumanSoftAttendance(params: {
 }
 
 /**
- * Pull leave records from HumanSoft API (All employees)
- * Tries HumanSoft salary/get-data-filter leave actions or leave endpoints
+ * Pull leave records from HumanSoft API (All employees).
+ * Note: HumanSoft Open API does not expose a global `search_leave_full` action (returns HTTP 400);
+ * leaves are captured per-record in `search_time_attendance_full` and per-employee in `daily_in_month`.
  */
-export async function fetchHumanSoftLeaves(params: {
+export async function fetchHumanSoftLeaves(_params: {
     date_from: string; // YYYY-MM-DD
     date_to: string;   // YYYY-MM-DD
     apiKey?: string;
 }) {
-    const apiKey = params.apiKey || getApiKey();
-    if (!apiKey) return { ok: false, error: "NO_API_KEY", records: [] as any[] };
-
-    const candidateUrls = [
-        `${getBaseUrl()}/api/v1/open-apis/salary/get-data-filter?path_action=search_leave_full`,
-        `${getBaseUrl()}/api/v1/open-apis/salary/get-data-filter?path_action=search_leave`,
-        `${getBaseUrl()}/api/v1/open-apis/leave/get-leave-list`,
-    ];
-
-    for (const url of candidateUrls) {
-        try {
-            const pageSize = 100;
-            let page = 1;
-            const allRecords: any[] = [];
-            let totalRecords = 0;
-            let endpointValid = false;
-
-            while (true) {
-                const res = await humansoftFetch(url, {
-                    method: "POST",
-                    headers: {
-                        "Ocp-Apim-Subscription-Key": apiKey,
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({
-                        date_from: params.date_from,
-                        date_to: params.date_to,
-                        _PAGE: page,
-                        _NUMBER_PER_PAGE: pageSize
-                    }),
-                    timeoutMs: 12000
-                });
-
-                const data = await res.json().catch(() => null);
-                if (!res.ok || !data || (data.code && data.code !== 200)) {
-                    break;
-                }
-
-                const payload = Array.isArray(data.payload)
-                    ? data.payload
-                    : Array.isArray(data.data)
-                        ? data.data
-                        : null;
-                if (!payload) break;
-
-                endpointValid = true;
-                allRecords.push(...payload);
-                totalRecords = data._PAGINATION?._TOTAL_RECORDS ?? allRecords.length;
-
-                if (allRecords.length >= totalRecords || payload.length === 0) {
-                    break;
-                }
-                page++;
-                if (page > 30) break;
-            }
-
-            if (endpointValid && allRecords.length > 0) {
-                return { ok: true, records: allRecords, total: totalRecords };
-            }
-        } catch {
-            // Try next candidate URL
-        }
-    }
-
     return { ok: true, records: [] as any[], total: 0 };
 }
 
@@ -512,14 +449,77 @@ export async function syncHumanSoftAttendanceToDatabase(params: {
     let leavesSyncedCount = 0;
     const errors: string[] = [];
 
-    // Pre-fetch existing checkins and leaves for the date range once to eliminate hundreds of sequential DB round-trips
-    const startDateRange = new Date(`${params.date_from}T00:00:00.000Z`);
-    const endDateRange = new Date(`${params.date_to}T23:59:59.999Z`);
+    // 1. Fetch attendance across all company keys (TE, TP, TG) in parallel first
+    const companyResponses = await Promise.all(
+        keys.map(async (keyConfig) => {
+            const fetchRes = await fetchHumanSoftAttendance({ ...params, apiKey: keyConfig.key });
+            return { company: keyConfig.company, fetchRes };
+        })
+    );
 
-    const [existingCheckins, existingLeaves, allEmps] = await Promise.all([
-        prisma.checkins.findMany({
+    const combinedRecords: any[] = [];
+    for (const { company, fetchRes } of companyResponses) {
+        if (!fetchRes.ok || !fetchRes.records) {
+            if (fetchRes.error) errors.push(`[${company}]: ${fetchRes.error}`);
+            continue;
+        }
+        totalRecords += fetchRes.records.length;
+        combinedRecords.push(...fetchRes.records);
+    }
+
+    if (combinedRecords.length === 0) {
+        return {
+            ok: true,
+            total: 0,
+            inserted: 0,
+            skipped: 0,
+            coinsAwarded: 0,
+            leavesSynced: 0,
+            errors: errors.length > 0 ? errors : undefined
+        };
+    }
+
+    // Determine actual [minDateStr, maxDateStr] present in HumanSoft records so we never scan empty pre-HumanSoft months
+    let minDateStr = params.date_to;
+    let maxDateStr = params.date_from;
+    for (const record of combinedRecords) {
+        const dStr = (
+            record.attendance_date ||
+            record.work_cycle_date ||
+            (record.attendance_datetime ? String(record.attendance_datetime).split(" ")[0].split("T")[0] : "")
+        ).slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dStr)) {
+            if (dStr < minDateStr) minDateStr = dStr;
+            if (dStr > maxDateStr) maxDateStr = dStr;
+        }
+    }
+    if (minDateStr > maxDateStr) {
+        minDateStr = params.date_from;
+        maxDateStr = params.date_to;
+    }
+
+    const startDateRange = new Date(`${minDateStr}T00:00:00.000Z`);
+    const endDateRange = new Date(`${maxDateStr}T23:59:59.999Z`);
+
+    // Fetch existing checkins in 31-day chunks to prevent PgBouncer large-stream drops ("bytes remaining on stream")
+    const existingCheckins: Array<{
+        id: bigint;
+        emp_id: string;
+        type: string;
+        timestamp: Date;
+        date_key: Date;
+        capture_mode: string | null;
+        late_status: string | null;
+    }> = [];
+
+    const DAY_MS = 86400000;
+    const CHUNK_MS = 31 * DAY_MS;
+    for (let chunkStartMs = startDateRange.getTime(); chunkStartMs <= endDateRange.getTime(); chunkStartMs += CHUNK_MS) {
+        const chunkStart = new Date(chunkStartMs);
+        const chunkEnd = new Date(Math.min(chunkStartMs + CHUNK_MS - 1, endDateRange.getTime()));
+        const chunkRows = await prisma.checkins.findMany({
             where: {
-                date_key: { gte: startDateRange, lte: endDateRange }
+                date_key: { gte: chunkStart, lte: chunkEnd }
             },
             select: {
                 id: true,
@@ -530,7 +530,11 @@ export async function syncHumanSoftAttendanceToDatabase(params: {
                 capture_mode: true,
                 late_status: true
             }
-        }),
+        });
+        existingCheckins.push(...chunkRows);
+    }
+
+    const [existingLeaves, allEmps] = await Promise.all([
         prisma.leave_requests.findMany({
             where: {
                 start_date: { lte: endDateRange },
@@ -551,6 +555,31 @@ export async function syncHumanSoftAttendanceToDatabase(params: {
     ]);
 
     const empNameMap = new Map(allEmps.map(e => [e.emp_id.toUpperCase(), e.name]));
+
+    // Index existing checkins by `${emp_id}|${YYYY-MM-DD}` for O(1) lookup instead of O(N^2) array scans across thousands of rows!
+    const checkinsByEmpDate = new Map<string, typeof existingCheckins>();
+    const checkinsByEmp = new Map<string, typeof existingCheckins>();
+    const indexCheckin = (c: (typeof existingCheckins)[number]) => {
+        const empUpper = c.emp_id.toUpperCase();
+        const dIso = c.date_key.toISOString().slice(0, 10);
+        const edKey = `${empUpper}|${dIso}`;
+        let dayArr = checkinsByEmpDate.get(edKey);
+        if (!dayArr) {
+            dayArr = [];
+            checkinsByEmpDate.set(edKey, dayArr);
+        }
+        dayArr.push(c);
+
+        let empArr = checkinsByEmp.get(empUpper);
+        if (!empArr) {
+            empArr = [];
+            checkinsByEmp.set(empUpper, empArr);
+        }
+        empArr.push(c);
+    };
+    for (const c of existingCheckins) {
+        indexCheckin(c);
+    }
 
     const upsertLeaveFromHumanSoft = async (empCodeRaw: string, empNameFallback: string, rawLeaveType: string, startDateStr: string, endDateStr: string, daysVal?: number, reasonStr?: string) => {
         const empCode = empCodeRaw.trim().toUpperCase();
@@ -630,42 +659,15 @@ export async function syncHumanSoftAttendanceToDatabase(params: {
         }
     };
 
-    for (const keyConfig of keys) {
-        // 1. Try dedicated HumanSoft leave search if available
-        const leaveRes = await fetchHumanSoftLeaves({ ...params, apiKey: keyConfig.key });
-        if (leaveRes.ok && leaveRes.records && leaveRes.records.length > 0) {
-            for (const lr of leaveRes.records) {
-                const empCode = lr.employee_code || lr.emp_code || lr.emp_id;
-                if (!empCode) continue;
-                const rawType = lr.leave_type_name || lr.leave_name || lr.leave_type || lr.absent_type_name || "ลากิจ";
-                const startD = lr.leave_date_from || lr.start_date || lr.leave_date || lr.work_cycle_date || lr.attendance_date;
-                const endD = lr.leave_date_to || lr.end_date || startD;
-                const daysVal = Number(lr.leave_day || lr.leave_days || lr.total_day || lr.days || 1);
-                const empName = [lr.employee_name, lr.employee_last_name].filter(Boolean).join(" ") || empCode;
-                if (startD) {
-                    await upsertLeaveFromHumanSoft(empCode, empName, rawType, String(startD), String(endD), daysVal, lr.leave_remark || lr.remark);
-                }
-            }
-        }
+    // Sort records chronologically so morning check-in is processed before evening check-out
+    combinedRecords.sort((a: any, b: any) => (a.attendance_datetime || "").localeCompare(b.attendance_datetime || ""));
 
-        // 2. Fetch time attendance full records
-        const fetchRes = await fetchHumanSoftAttendance({ ...params, apiKey: keyConfig.key });
-        if (!fetchRes.ok || !fetchRes.records) {
-            if (fetchRes.error) errors.push(`[${keyConfig.company}]: ${fetchRes.error}`);
-            continue;
-        }
-
-        totalRecords += fetchRes.records.length;
-
-        // Sort records chronologically so morning check-in is processed before evening check-out
-        fetchRes.records.sort((a: any, b: any) => (a.attendance_datetime || "").localeCompare(b.attendance_datetime || ""));
-
-        for (const record of fetchRes.records) {
+    for (const record of combinedRecords) {
             const empCode = (record.employee_code || "").trim().toUpperCase();
             if (!empCode) continue;
 
             const empName = [record.employee_name, record.employee_last_name].filter(Boolean).join(" ") || empCode;
-            const dateStr = record.attendance_date || record.work_cycle_date || (record.attendance_datetime ? record.attendance_datetime.split(" ")[0].split("T")[0] : params.date_from);
+            const dateStr = (record.attendance_date || record.work_cycle_date || (record.attendance_datetime ? record.attendance_datetime.split(" ")[0].split("T")[0] : params.date_from)).slice(0, 10);
 
             // Check if this attendance record carries leave information from HumanSoft
             const hsLeaveName = record.leave_name || record.leave_type_name || record.leave_type ||
@@ -686,9 +688,6 @@ export async function syncHumanSoftAttendanceToDatabase(params: {
             const recordTime = new Date(dtStr.endsWith("Z") || dtStr.includes("+") ? dtStr : `${dtStr}+07:00`);
             const dateKey = new Date(`${dateStr}T00:00:00.000Z`);
 
-            // Determine type: 'Check-in' vs 'Check-out'
-            // Note: HumanSoft Open API biometric machines always return attendance_inout as 'I'.
-            // We distinguish Check-in vs Check-out using work schedule and punch history:
             const inOut = (record.attendance_inout || "").toUpperCase();
             const remarkLower = (record.attendance_remark || "").toLowerCase();
             const bkkTime = toBangkokWallClock(recordTime);
@@ -696,44 +695,39 @@ export async function syncHumanSoftAttendanceToDatabase(params: {
 
             let type: "Check-in" | "Check-out" = "Check-in";
 
+            const dayRecords = checkinsByEmpDate.get(`${empCode}|${dateStr}`) || [];
+
             if (inOut === "OUT" || inOut === "O" || inOut === "CHECK-OUT" || 
                 remarkLower.includes("เลิกงาน") || remarkLower.includes("ออกงาน") || 
                 remarkLower.includes("checkout") || remarkLower.includes("check-out")) {
                 type = "Check-out";
             } else {
-                // Check in-memory if employee already has an earlier check-in on this date
-                const earlierCheckin = existingCheckins.find(c =>
-                    c.emp_id === empCode &&
-                    c.date_key.getTime() === dateKey.getTime() &&
-                    c.timestamp.getTime() < recordTime.getTime()
-                );
+                // O(1) lookup on same-day check-ins for this employee
+                const earlierCheckin = dayRecords.find(c => c.timestamp.getTime() < recordTime.getTime());
 
                 if (earlierCheckin) {
                     const diffMs = recordTime.getTime() - earlierCheckin.timestamp.getTime();
-                    // If earlier check-in exists and this scan is at least 1 hour later or >= 12:00
                     if (diffMs >= 60 * 60 * 1000 || bkkHour >= 12) {
                         type = "Check-out";
                     }
                 } else if (bkkHour >= 13) {
-                    // Afternoon/evening punch without morning punch is a check-out (forgot morning check-in)
                     type = "Check-out";
                 }
             }
 
             const lateInfo = calcLateOTFromTimestamp(type, recordTime);
             
-            // Window check to prevent duplicate insertion (+/- 2 minutes)
+            // Window check to prevent duplicate insertion (+/- 2 minutes) using O(1) per-employee bucket
             const windowStartMs = recordTime.getTime() - 2 * 60 * 1000;
             const windowEndMs = recordTime.getTime() + 2 * 60 * 1000;
 
-            const existing = existingCheckins.find(c =>
-                c.emp_id === empCode &&
+            const empRecords = checkinsByEmp.get(empCode) || [];
+            const existing = empRecords.find(c =>
                 c.timestamp.getTime() >= windowStartMs &&
                 c.timestamp.getTime() <= windowEndMs
             );
 
             if (existing) {
-                // If existing record was wrongly marked as Check-in but should be Check-out, correct it
                 if (existing.type !== type && (existing.capture_mode?.toLowerCase().includes("facial") || existing.capture_mode === "humansoft")) {
                     await prisma.checkins.update({
                         where: { id: existing.id },
@@ -770,7 +764,7 @@ export async function syncHumanSoftAttendanceToDatabase(params: {
                 }
             });
 
-            existingCheckins.push({
+            indexCheckin({
                 id: created.id,
                 emp_id: empCode,
                 type,
@@ -794,7 +788,6 @@ export async function syncHumanSoftAttendanceToDatabase(params: {
             if (coinAward.checkinCoinAwarded || coinAward.checkoutCoinAwarded) {
                 coinsAwardedCount++;
             }
-        }
     }
 
     return {
@@ -809,16 +802,19 @@ export async function syncHumanSoftAttendanceToDatabase(params: {
 }
 
 let lastSyncTimestamp = 0;
+let isSmartSyncRunning = false;
 
 /**
- * Triggers a throttled sync (maximum once per minute)
+ * Triggers a throttled sync (maximum once per minute, single-flight)
  * to keep attendance and coins up-to-date automatically when users load the app.
  */
 export async function triggerSmartSync(force = false) {
+    if (isSmartSyncRunning) return;
     const now = Date.now();
     if (!force && (now - lastSyncTimestamp < 60 * 1000)) {
         return;
     }
+    isSmartSyncRunning = true;
     lastSyncTimestamp = now;
     const today = getTodayBangkokISO();
     const yesterday = getYesterdayBangkokISO();
@@ -827,6 +823,8 @@ export async function triggerSmartSync(force = false) {
         await syncHumanSoftAttendanceToDatabase({ date_from: yesterday, date_to: today });
     } catch (err: any) {
         console.warn("[HumanSoft SmartSync Error]:", err?.message);
+    } finally {
+        isSmartSyncRunning = false;
     }
 }
 

@@ -23,6 +23,7 @@ import {
     ChevronRightIcon
 } from "@heroicons/react/24/solid";
 import { ClipboardDocumentListIcon } from "@heroicons/react/24/outline";
+import { acquireCheckinBotProof } from "@/utils/antiBotClient";
 import { Camera, RotateCcw, X, Loader2 as LucideLoader } from "lucide-react";
 import { formatDateThai, formatTime24h, formatTimeFull24h, getBangkokWallClock } from "@/utils/time";
 
@@ -691,6 +692,7 @@ export default function AppPage() {
 
 
         let photoUrl = "";
+        let botProof: Awaited<ReturnType<typeof acquireCheckinBotProof>> | null = null;
         try {
             const blob = await new Promise<Blob>((res, rej) => {
                 if (!canvasRef.current) return rej(new Error("Canvas missing"));
@@ -698,10 +700,14 @@ export default function AppPage() {
             });
             const fd = new FormData();
             fd.append("file", blob, "checkin.jpg");
-            const up = await fetch("/api/upload", { method: "POST", body: fd });
+            const [up, proof] = await Promise.all([
+                fetch("/api/upload", { method: "POST", body: fd }),
+                acquireCheckinBotProof(),
+            ]);
             const upData = await up.json().catch(() => ({}));
             if (!up.ok) throw new Error(upData?.error || "UPLOAD_FAILED");
             photoUrl = upData.url;
+            botProof = proof;
         } catch (e: unknown) {
             setIsSubmitting(false);
             showAlert((e as Error).message || "อัปโหลดรูปไม่สำเร็จ");
@@ -718,6 +724,7 @@ export default function AppPage() {
                 emp_id: empId, name: empName,
                 project_name: null, remark: null,
                 lateStatus: lateInfoNow.status, lateLabel: lateInfoNow.label,
+                _botProof: botProof,
             }),
         });
 
@@ -731,6 +738,8 @@ export default function AppPage() {
                 MUST_CHECKIN_FIRST: "ต้อง Check-in ก่อน",
                 WORK_PLAN_REQUIRED: "กรุณาบันทึกแผนงานประจำวันก่อนทำรายการ",
                 LATE_CHECKIN_BLOCKED: "ไม่อนุญาตให้เช็คอินหลัง 12:00 น. หากไม่มีการยื่นใบลาช่วงเช้า",
+                BOT_DETECTED: data?.message || "ระบบป้องกันบอททำงาน กรุณากดทำรายการใหม่อีกครั้ง",
+                PHOTO_REPLAY_DETECTED: data?.message || "กรุณาถ่ายรูปใหม่ผ่านกล้องในระบบ",
             };
             const errMsg = errMap[data?.error] || data?.error || "เกิดข้อผิดพลาด";
             showAlert(errMsg);

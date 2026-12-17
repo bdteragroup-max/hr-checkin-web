@@ -10,7 +10,6 @@ export const runtime = "nodejs";
 export async function GET(req: Request) {
     try {
         const auth = await requireAdminOrSupervisor();
-        triggerSmartSync().catch(() => {});
 
         const url = new URL(req.url);
         const startMonth = url.searchParams.get("start_month"); // e.g. "2026-01"
@@ -87,26 +86,52 @@ export async function GET(req: Request) {
         ]);
 
         const empIds = emps.map(e => e.emp_id);
+        const restrictByEmpIds = Boolean(auth.isSupervisorOnly || teamOnly || (status && status !== "all"));
 
-        const [rows, leaves, travels] = await Promise.all([
-            prisma.checkins.findMany({
+        let rows: Array<{
+            emp_id: string;
+            date_key: Date;
+            timestamp: Date;
+            type: string;
+            late_status: string | null;
+            late_min: number | null;
+        }> = [];
+        let leaves: Array<{
+            emp_id: string;
+            days: number;
+            status: string;
+            start_date: Date;
+            end_date: Date;
+            leave_type: string;
+            minutes: number;
+            start_at: Date;
+        }> = [];
+        let travels: any[] = [];
+
+        if (empIds.length > 0) {
+            const empIdFilter = restrictByEmpIds ? { emp_id: { in: empIds } } : {};
+
+            [rows, leaves] = await Promise.all([
+                prisma.checkins.findMany({
+                    where: {
+                        ...empIdFilter,
+                        date_key: { gte: startDate, lte: endDate },
+                    },
+                    select: { emp_id: true, date_key: true, timestamp: true, type: true, late_status: true, late_min: true },
+                }),
+                prisma.leave_requests.findMany({
+                    where: {
+                        ...empIdFilter,
+                        start_date: { lte: endDate },
+                        end_date: { gte: startDate },
+                    },
+                    select: { emp_id: true, days: true, status: true, start_date: true, end_date: true, leave_type: true, minutes: true, start_at: true },
+                }),
+            ]);
+
+            travels = await prisma.travel_claims.findMany({
                 where: {
-                    emp_id: { in: empIds },
-                    date_key: { gte: startDate, lte: endDate },
-                },
-                select: { emp_id: true, date_key: true, timestamp: true, type: true, late_status: true, late_min: true },
-            }),
-            prisma.leave_requests.findMany({
-                where: {
-                    emp_id: { in: empIds },
-                    start_date: { lte: endDate },
-                    end_date: { gte: startDate },
-                },
-                select: { emp_id: true, days: true, status: true, start_date: true, end_date: true, leave_type: true, minutes: true, start_at: true },
-            }),
-            prisma.travel_claims.findMany({
-                where: {
-                    emp_id: { in: empIds },
+                    ...empIdFilter,
                     status: "approved",
                     date: { lte: endDate },
                     OR: [
@@ -114,8 +139,8 @@ export async function GET(req: Request) {
                         { end_date: null, date: { gte: startDate } }
                     ]
                 },
-            })
-        ]);
+            });
+        }
 
         const holidayDates = new Set(holidaysFetch.map(h => new Date(h.date).toISOString().split("T")[0]));
 
@@ -270,9 +295,9 @@ export async function GET(req: Request) {
         }
 
         for (const r of checkins) {
-            if (!stats[r.emp_id]) continue;
+            if (!stats[r.emp_id] || !r.date_key) continue;
             // Match by date_key string comparison
-            const d = r.date_key.toISOString().split("T")[0];
+            const d = new Date(r.date_key).toISOString().split("T")[0];
 
             if (!empDailyCheckins[r.emp_id]) {
                 empDailyCheckins[r.emp_id] = {};
@@ -281,8 +306,9 @@ export async function GET(req: Request) {
                 empDailyCheckins[r.emp_id][d] = { ins: [], outs: [] };
             }
 
-            const isOut = r.type.toLowerCase().includes("-out") || r.type === "Check-out";
-            const isIn = r.type.toLowerCase().includes("-in") || r.type === "Trip-Update";
+            const typeStr = String(r.type || "");
+            const isOut = typeStr.toLowerCase().includes("-out") || typeStr === "Check-out";
+            const isIn = typeStr.toLowerCase().includes("-in") || typeStr === "Trip-Update";
 
             if (isIn) {
                 stats[r.emp_id].present_dates.add(d);
@@ -401,6 +427,11 @@ export async function GET(req: Request) {
                 over_9h_dates: s.over_9h_dates,
             };
         });
+
+        // Trigger background HumanSoft smart sync AFTER our primary queries finish so it never contends for DB pool connections
+        setTimeout(() => {
+            triggerSmartSync().catch(() => {});
+        }, 2500);
 
         return NextResponse.json({
             ok: true,

@@ -10,7 +10,8 @@ import {
     CheckBadgeIcon,
     EyeIcon,
     AcademicCapIcon,
-    UsersIcon
+    UsersIcon,
+    ArrowDownTrayIcon
 } from "@heroicons/react/24/solid";
 import styles from "./page.module.css";
 
@@ -304,7 +305,32 @@ export default function SupervisorKPIPage() {
                                                         </div>
                                                     </div>
 
-                                                    <div className={styles.trackActions}>
+                                                    <div className={styles.trackActions} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                                        {currentEval && category === 'ANNUAL' && (
+                                                            <a
+                                                                href={`/api/admin/kpi/excel/${currentEval.id}`}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                title="ดาวน์โหลด Excel รายบุคคล"
+                                                                style={{
+                                                                    display: 'inline-flex',
+                                                                    alignItems: 'center',
+                                                                    gap: 4,
+                                                                    padding: '6px 10px',
+                                                                    borderRadius: 8,
+                                                                    background: '#ecfdf5',
+                                                                    border: '1px solid #a7f3d0',
+                                                                    color: '#059669',
+                                                                    fontSize: 12,
+                                                                    fontWeight: 700,
+                                                                    textDecoration: 'none',
+                                                                    whiteSpace: 'nowrap'
+                                                                }}
+                                                            >
+                                                                <ArrowDownTrayIcon width={13} />
+                                                                <span>Excel</span>
+                                                            </a>
+                                                        )}
                                                         {!currentEval ? (
                                                             !info.is_unlocked ? (
                                                                 <div className={styles.lockedHint}>

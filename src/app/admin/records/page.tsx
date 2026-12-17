@@ -243,9 +243,9 @@ export default function RecordsPage() {
 
     // Queries
     const { data: employees = [] } = useQuery<Employee[]>({
-        queryKey: ['admin-employees-list'],
+        queryKey: ['admin-employees-minimal'],
         queryFn: async () => {
-            const res = await fetch("/api/admin/employees?all=1&status=all");
+            const res = await fetch("/api/admin/employees?minimal=1&status=all");
             const json = await res.json();
             return json.ok ? json.list || [] : [];
         }
@@ -258,7 +258,15 @@ export default function RecordsPage() {
             const p = new URLSearchParams({ start_date: startDate, end_date: endDate, status: exportStatus });
 
             const res = await fetch(`/api/admin/records?${p.toString()}`);
-            const json = await res.json();
+            const ct = res.headers.get("content-type") || "";
+            const json = ct.includes("application/json") ? await res.json().catch(() => ({})) : {};
+            if (!res.ok) {
+                if (res.status >= 500) {
+                    throw new Error(json.error || `HTTP_${res.status}`);
+                }
+                showToast(json.error || "Failed to load records", "bad");
+                return { summary: [], kpi: { total_under_9h_count: 0, affected_employees_count: 0 } };
+            }
             if (!json.ok) {
                 showToast(json.error || "Failed to load records", "bad");
                 return { summary: [], kpi: { total_under_9h_count: 0, affected_employees_count: 0 } };
@@ -268,6 +276,8 @@ export default function RecordsPage() {
                 kpi: json.kpi || { total_under_9h_count: 0, affected_employees_count: 0 }
             };
         },
+        retry: 2,
+        retryDelay: 800,
         enabled: !!startDate && !!endDate
     });
 

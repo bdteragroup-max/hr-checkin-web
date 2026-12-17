@@ -17,6 +17,7 @@ import {
 import { formatTime24h } from "@/utils/time";
 import AlertModal, { AlertState } from "@/components/AlertModal";
 import BirthdayBanner from "@/components/BirthdayBanner";
+import { acquireCheckinBotProof } from "@/utils/antiBotClient";
 
 /* ──────────────────────────────────────────
    TYPES & UTILS
@@ -210,7 +211,10 @@ export default function TripLogPage() {
             const blob = await (await fetch(photoPreview)).blob();
             const fd = new FormData();
             fd.append("file", blob, "trip.jpg");
-            const resUp = await fetch("/api/upload", { method: "POST", body: fd });
+            const [resUp, botProof] = await Promise.all([
+                fetch("/api/upload", { method: "POST", body: fd }),
+                acquireCheckinBotProof(),
+            ]);
             const upData = await resUp.json();
             if (!resUp.ok) throw new Error(upData.error);
 
@@ -232,11 +236,12 @@ export default function TripLogPage() {
                     photo_url: upData.url,
                     remark: locationName,
                     branch_name: locationName,
-                    branch_id: me?.branch_id
+                    branch_id: me?.branch_id,
+                    _botProof: botProof,
                 })
             });
             const saveData = await resSave.json();
-            if (!resSave.ok) throw new Error(saveData.error || "บันทึกล้มเหลว");
+            if (!resSave.ok) throw new Error(saveData.message || saveData.error || "บันทึกล้มเหลว");
 
             let successMsg = isCheckout
                 ? "สิ้นสุดการเดินทางเรียบร้อยแล้ว"

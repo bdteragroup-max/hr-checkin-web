@@ -6,6 +6,10 @@ import { getTodayBangkokISO, getNowBangkok, getBangkokWallClock } from "@/utils/
 import { calcLateOT } from "@/utils/checkin";
 import { processCheckinCoins } from "@/utils/coinAwards";
 import { triggerSmartSync } from "@/lib/humansoft";
+import {
+    verifyAndConsumeCheckinBotProof,
+    verifyFreshEmployeePhotoUrl,
+} from "@/lib/botGuard";
 
 // Helper to determine if a check-in should be blocked
 async function isCheckinBlockedAfterNoon(empId: string, dateKey: Date, prismaClient: any): Promise<boolean> {
@@ -216,11 +220,43 @@ export async function POST(req: Request) {
     if (!branch_id)
         return NextResponse.json({ error: "MISSING_BRANCH" }, { status: 400 });
 
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0))
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0) || lat < -90 || lat > 90 || lon < -180 || lon > 180)
         return NextResponse.json({ error: "GPS_REQUIRED" }, { status: 400 });
+
+    if (accuracy !== null && (!Number.isFinite(accuracy) || accuracy < 0))
+        return NextResponse.json({ error: "INVALID_GPS_ACCURACY" }, { status: 400 });
 
     if (!photo_url)
         return NextResponse.json({ error: "PHOTO_REQUIRED" }, { status: 400 });
+
+    // 🛡️ ANTI-BOT & ANTI-REPLAY VERIFICATION
+    const botProofCheck = verifyAndConsumeCheckinBotProof({
+        empId: auth.emp.emp_id,
+        userAgent: req.headers.get("user-agent"),
+        proof: body?._botProof,
+    });
+    if (!botProofCheck.ok) {
+        console.warn(`[ANTIBOT_CHECKIN_BLOCKED] emp=${auth.emp.emp_id} reason=${botProofCheck.reason}`);
+        return NextResponse.json(
+            {
+                error: "BOT_DETECTED",
+                message: "ระบบตรวจพบการทำงานอัตโนมัติหรือโทเค็นหมดอายุ กรุณากดทำรายการผ่านหน้าเว็บใหม่อีกครั้ง",
+            },
+            { status: 403 }
+        );
+    }
+
+    const freshPhotoCheck = verifyFreshEmployeePhotoUrl(photo_url, auth.emp.emp_id);
+    if (!freshPhotoCheck.ok) {
+        console.warn(`[ANTIBOT_PHOTO_BLOCKED] emp=${auth.emp.emp_id} reason=${freshPhotoCheck.reason}`);
+        return NextResponse.json(
+            {
+                error: "PHOTO_REPLAY_DETECTED",
+                message: "รูปถ่ายไม่ถูกต้องหรือหมดอายุ กรุณาถ่ายรูปใหม่ผ่านกล้องในระบบ",
+            },
+            { status: 403 }
+        );
+    }
 
     // 🌙 MIDNIGHT SHIFT SUPPORT
     const date_key = new Date(getTodayBangkokISO());
@@ -236,7 +272,7 @@ export async function POST(req: Request) {
     const yesterdayISO = `${yesterdayBangkok.getFullYear()}-${String(yesterdayBangkok.getMonth() + 1).padStart(2, '0')}-${String(yesterdayBangkok.getDate()).padStart(2, '0')}`;
     const yesterday_date_key = new Date(yesterdayISO);
 
-    const [branch, project, todaysCheckins, yesterdaysCheckins, empWithPosition] = await Promise.all([
+    const [branch, project, todaysCheckins, yesterdaysCheckins, empWithPosition, reusedPhoto] = await Promise.all([
         prisma.branches.findUnique({ where: { id: branch_id } }),
         customer_id ? prisma.projects.findUnique({ where: { id: customer_id } }) : Promise.resolve(null),
         prisma.checkins.findMany({
@@ -250,8 +286,23 @@ export async function POST(req: Request) {
         prisma.employees.findUnique({
             where: { emp_id: auth.emp.emp_id },
             include: { job_positions: { select: { is_ot_eligible: true } } }
+        }),
+        prisma.checkins.findFirst({
+            where: { photo_url },
+            select: { id: true }
         })
     ]);
+
+    if (reusedPhoto) {
+        console.warn(`[ANTIBOT_REUSED_PHOTO] emp=${auth.emp.emp_id} photo_url=${photo_url}`);
+        return NextResponse.json(
+            {
+                error: "PHOTO_REPLAY_DETECTED",
+                message: "ไม่อนุญาตให้ใช้รูปถ่ายเดิมซ้ำ กรุณาถ่ายรูปใหม่ผ่านกล้องในระบบ",
+            },
+            { status: 403 }
+        );
+    }
 
     if (!branch)
         return NextResponse.json({ error: "INVALID_BRANCH" }, { status: 400 });

@@ -5,6 +5,7 @@ import styles from "./page.module.css";
 import { User, Lock, Megaphone, X } from "lucide-react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { collectClientBotSignals } from "@/utils/antiBotClient";
 
 function LoginContent() {
     const router = useRouter();
@@ -18,6 +19,7 @@ function LoginContent() {
 
     const [emp_id, setEmpId] = useState("");
     const [pin, setPin] = useState("");
+    const [honeypot, setHoneypot] = useState("");
     const [msg, setMsg] = useState("");
     const [loading, setLoading] = useState(false);
     const [announcements, setAnnouncements] = useState<any[]>([]);
@@ -43,10 +45,24 @@ function LoginContent() {
             const r = await fetch("/api/auth/login", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ emp_id: emp_id.trim(), pin: pin.trim() }),
+                body: JSON.stringify({
+                    emp_id: emp_id.trim(),
+                    pin: pin.trim(),
+                    website_url: honeypot,
+                    _botSignals: collectClientBotSignals(),
+                }),
             });
             const data = await r.json().catch(() => ({}));
-            if (!r.ok) return setMsg(data?.error === "INVALID_CREDENTIALS" ? "ID หรือ PIN ไม่ถูกต้อง" : data?.error || "เข้าสู่ระบบไม่สำเร็จ");
+            if (!r.ok) {
+                if (data?.error === "INVALID_CREDENTIALS") return setMsg("ID หรือ PIN ไม่ถูกต้อง");
+                if (data?.error === "TOO_MANY_ATTEMPTS" || data?.error === "RATE_LIMITED") {
+                    return setMsg(data?.message || "กรอกรหัสผิดเกินกำหนด กรุณารอสักครู่แล้วลองใหม่");
+                }
+                if (data?.error === "BOT_DETECTED" || data?.error === "BOT_ACCESS_DENIED") {
+                    return setMsg("ระบบปฏิเสธการเข้าถึงอัตโนมัติ กรุณาเข้าใช้งานผ่านเบราว์เซอร์ปกติ");
+                }
+                return setMsg(data?.message || data?.error || "เข้าสู่ระบบไม่สำเร็จ");
+            }
             
             // Redirect to callbackUrl if present, otherwise default to home
             router.push(callbackUrl || "/app");
@@ -77,6 +93,30 @@ function LoginContent() {
 
             {/* ── Login card ── */}
             <div className={styles.card}>
+                {/* Invisible Honeypot Field for Bot Trap */}
+                <div
+                    aria-hidden="true"
+                    style={{
+                        position: "absolute",
+                        left: "-9999px",
+                        width: "1px",
+                        height: "1px",
+                        overflow: "hidden",
+                        opacity: 0,
+                        pointerEvents: "none",
+                    }}
+                >
+                    <label htmlFor="emp_website_url">Website</label>
+                    <input
+                        id="emp_website_url"
+                        name="website_url"
+                        type="text"
+                        tabIndex={-1}
+                        autoComplete="off"
+                        value={honeypot}
+                        onChange={(e) => setHoneypot(e.target.value)}
+                    />
+                </div>
 
                 {/* EMP ID */}
                 <label className={styles.label}>รหัสพนักงาน</label>

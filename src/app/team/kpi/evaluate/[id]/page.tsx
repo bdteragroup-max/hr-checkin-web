@@ -10,7 +10,8 @@ import {
     TableCellsIcon,
     CheckBadgeIcon,
     PencilSquareIcon,
-    TrashIcon
+    TrashIcon,
+    ArrowDownTrayIcon
 } from "@heroicons/react/24/solid";
 import styles from "./page.module.css";
 
@@ -357,9 +358,33 @@ export default function KPISupervisorEvaluatePage() {
                     <h1 className={styles.heroH1}>
                         {evaluation?.category === "ANNUAL" ? "ประเมินผล KPI ประจำปี" : (evaluation?.category === "MONTHLY" ? "ประเมินผล KPI ประจำเดือน" : "ประเมินผล KPI ทดลองงาน")}
                     </h1>
-                    <button onClick={() => router.back()} className={styles.btnBack}>
-                        <ChevronLeftIcon width={14} /> ย้อนกลับ
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        {evaluation?.category === "ANNUAL" && (
+                            <a
+                                href={`/api/admin/kpi/excel/${evaluation.id}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                    padding: '8px 14px',
+                                    borderRadius: 10,
+                                    background: '#10b981',
+                                    color: '#ffffff',
+                                    fontSize: 13,
+                                    fontWeight: 700,
+                                    textDecoration: 'none',
+                                    boxShadow: '0 1px 2px rgba(16, 185, 129, 0.25)'
+                                }}
+                            >
+                                <ArrowDownTrayIcon width={15} /> ดาวน์โหลด Excel รายบุคคล
+                            </a>
+                        )}
+                        <button onClick={() => router.back()} className={styles.btnBack}>
+                            <ChevronLeftIcon width={14} /> ย้อนกลับ
+                        </button>
+                    </div>
                 </div>
 
                 {/* ── SECTION 1: INFO ── */}
