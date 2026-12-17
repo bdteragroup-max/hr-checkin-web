@@ -195,9 +195,9 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
                                         <div style={{ display: "flex", alignItems: "center" }}>
                                             <span className={styles.navIcon}><UsersIcon width={20} /></span>Employees
                                         </div>
-                                        <ChevronDownIcon 
-                                            width={14} 
-                                            style={{ transition: "transform 0.2s", transform: isEmployeesExpanded ? "rotate(180deg)" : "rotate(0deg)" }} 
+                                        <ChevronDownIcon
+                                            width={14}
+                                            style={{ transition: "transform 0.2s", transform: isEmployeesExpanded ? "rotate(180deg)" : "rotate(0deg)" }}
                                         />
                                     </div>
                                     {isEmployeesExpanded && (
@@ -205,12 +205,22 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
                                             <Link href="/admin/employees" className={`${styles.navItem} ${pathname === "/admin/employees" || pathname === "/admin/employees/" ? styles.active : ""}`} style={{ fontSize: "14px", padding: "8px 12px", minHeight: "auto" }}>
                                                 Dashboard
                                             </Link>
-                                            <Link href="/admin/employees/import" className={`${styles.navItem} ${pathname === "/admin/employees/import" ? styles.active : ""}`} style={{ fontSize: "14px", padding: "8px 12px", minHeight: "auto", pointerEvents: "none", opacity: 0.6 }} title="Coming Soon">
+                                            <div
+                                                className={styles.navItem}
+                                                style={{ fontSize: "14px", padding: "8px 12px", minHeight: "auto", cursor: "not-allowed", opacity: 0.55 }}
+                                                title="Coming Soon"
+                                                aria-disabled="true"
+                                            >
                                                 นำเข้าข้อมูลพนักงาน <span style={{ fontSize: "10px", color: "var(--text-3)", marginLeft: "4px" }}>(เร็วๆ นี้)</span>
-                                            </Link>
-                                            <Link href="/admin/employees/photos" className={`${styles.navItem} ${pathname === "/admin/employees/photos" ? styles.active : ""}`} style={{ fontSize: "14px", padding: "8px 12px", minHeight: "auto" }}>
-                                                รูปพนักงาน
-                                            </Link>
+                                            </div>
+                                            <div
+                                                className={styles.navItem}
+                                                style={{ fontSize: "14px", padding: "8px 12px", minHeight: "auto", cursor: "not-allowed", opacity: 0.55 }}
+                                                title="Coming Soon"
+                                                aria-disabled="true"
+                                            >
+                                                รูปพนักงาน <span style={{ fontSize: "10px", color: "var(--text-3)", marginLeft: "4px" }}>(เร็วๆ นี้)</span>
+                                            </div>
                                             <Link href="/admin/employees/list" className={`${styles.navItem} ${pathname === "/admin/employees/list" ? styles.active : ""}`} style={{ fontSize: "14px", padding: "8px 12px", minHeight: "auto" }}>
                                                 ข้อมูลพื้นฐาน
                                             </Link>

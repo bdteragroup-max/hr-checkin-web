@@ -56,6 +56,7 @@ export default function HumanSoftSyncModal({
         selectedCount?: number;
         createdCount: number;
         updatedCount: number;
+        resignedUpdatedCount?: number;
         skippedCount: number;
         errors?: string[];
     } | null>(null);
@@ -135,6 +136,7 @@ export default function HumanSoftSyncModal({
                 selectedCount: data.selectedCount,
                 createdCount: data.createdCount || 0,
                 updatedCount: data.updatedCount || 0,
+                resignedUpdatedCount: data.resignedUpdatedCount || 0,
                 skippedCount: data.skippedCount || 0,
                 errors: data.errors
             });
@@ -161,6 +163,12 @@ export default function HumanSoftSyncModal({
     function selectOnlyNew() {
         const newIds = previewItems.filter(i => i.is_new).map(i => i.emp_id);
         setSelectedEmpIds(new Set(newIds));
+    }
+
+    function selectOnlyNewlyResigned() {
+        const ids = previewItems.filter(i => i.is_status_changed_to_resigned).map(i => i.emp_id);
+        setSelectedEmpIds(new Set(ids));
+        setTabFilter("resigned");
     }
 
     function selectOnlyResigned() {
@@ -264,7 +272,7 @@ export default function HumanSoftSyncModal({
                                     </span>
                                 )}
                             </div>
-                            <div className={styles.successMetrics}>
+                            <div className={styles.successMetrics} style={{ gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))" }}>
                                 <div className={styles.metricBox}>
                                     <div className={styles.metricBoxTitle}>เพิ่มพนักงานใหม่</div>
                                     <div className={styles.metricBoxValue}>+{syncResult.createdCount} คน</div>
@@ -273,8 +281,12 @@ export default function HumanSoftSyncModal({
                                     <div className={styles.metricBoxTitle}>อัปเดตข้อมูลพนักงานเดิม</div>
                                     <div className={styles.metricBoxValue}>{syncResult.updatedCount} คน</div>
                                 </div>
+                                <div className={styles.metricBox} style={syncResult.resignedUpdatedCount ? { background: "#fef2f2", borderColor: "#fecaca" } : undefined}>
+                                    <div className={styles.metricBoxTitle} style={syncResult.resignedUpdatedCount ? { color: "#b91c1c" } : undefined}>อัปเดตพ้นสภาพ / ลาออก</div>
+                                    <div className={styles.metricBoxValue} style={syncResult.resignedUpdatedCount ? { color: "#dc2626" } : undefined}>{syncResult.resignedUpdatedCount || 0} คน</div>
+                                </div>
                                 <div className={styles.metricBox}>
-                                    <div className={styles.metricBoxTitle}>ข้าม / ไม่เปลี่ยนแปลง</div>
+                                    <div className={styles.metricBoxTitle}>ข้าม / ไม่สำเร็จ</div>
                                     <div className={styles.metricBoxValue}>{syncResult.skippedCount} คน</div>
                                 </div>
                             </div>
@@ -322,6 +334,11 @@ export default function HumanSoftSyncModal({
                                     <span className={styles.statValue} style={{ color: resignedCount > 0 ? "#dc2626" : undefined }}>
                                         {resignedCount} คน
                                     </span>
+                                    {newlyResignedCount > 0 && (
+                                        <span style={{ fontSize: 11, fontWeight: 700, color: "#dc2626", marginTop: 2 }}>
+                                            รอซิงค์พ้นสภาพ {newlyResignedCount} คน
+                                        </span>
+                                    )}
                                 </div>
                             </div>
 
@@ -389,15 +406,26 @@ export default function HumanSoftSyncModal({
                                             + เลือกเฉพาะคนใหม่ ({newCount})
                                         </button>
                                     )}
+                                    {newlyResignedCount > 0 && (
+                                        <button
+                                            type="button"
+                                            className={styles.quickBtn}
+                                            onClick={selectOnlyNewlyResigned}
+                                            style={{ background: "#dc2626", borderColor: "#b91c1c", color: "#ffffff", fontWeight: 700 }}
+                                            title="เลือกเฉพาะพนักงานที่ลาออกใน HumanSoft แต่ในเว็บยังเป็นสถานะทำงานอยู่"
+                                        >
+                                            เลือกคนลาออกที่ยังไม่อัปเดต ({newlyResignedCount})
+                                        </button>
+                                    )}
                                     {resignedCount > 0 && (
                                         <button
                                             type="button"
                                             className={styles.quickBtn}
                                             onClick={selectOnlyResigned}
                                             style={{ background: "#fef2f2", borderColor: "#fecaca", color: "#b91c1c", fontWeight: 600 }}
-                                            title="เลือกเฉพาะพนักงานที่ลาออกใน HumanSoft เพื่อดึงข้อมูลหรืออัปเดตสถานะพ้นสภาพ"
+                                            title="เลือกพนักงานที่ลาออกใน HumanSoft ทั้งหมด"
                                         >
-                                            เลือกเฉพาะคนลาออก ({resignedCount})
+                                            เลือกคนลาออกทั้งหมด ({resignedCount})
                                         </button>
                                     )}
                                     <button
@@ -515,10 +543,30 @@ export default function HumanSoftSyncModal({
                                                                 </span>
                                                             )}
                                                             {!item.is_active && (
-                                                                <span className={styles.badgeResigned} style={{ marginLeft: 4 }}>
-                                                                    {item.is_status_changed_to_resigned ? "เพิ่งลาออก (รอซิงค์)" : "ลาออก"}
-                                                                    {item.resignation_date ? ` (${item.resignation_date})` : ""}
-                                                                </span>
+                                                                item.is_status_changed_to_resigned ? (
+                                                                    <span className={styles.badgeResigned} style={{ marginLeft: 4, fontWeight: 700 }}>
+                                                                        เพิ่งลาออก • รอซิงค์พ้นสภาพ
+                                                                        {item.resignation_date ? ` (${item.resignation_date})` : ""}
+                                                                    </span>
+                                                                ) : (
+                                                                    <span
+                                                                        style={{
+                                                                            marginLeft: 4,
+                                                                            display: "inline-flex",
+                                                                            alignItems: "center",
+                                                                            padding: "2px 8px",
+                                                                            borderRadius: 999,
+                                                                            fontSize: 11,
+                                                                            fontWeight: 600,
+                                                                            background: "#f1f5f9",
+                                                                            color: "#64748b",
+                                                                            border: "1px solid #cbd5e1"
+                                                                        }}
+                                                                    >
+                                                                        อัปเดตพ้นสภาพแล้ว
+                                                                        {item.resignation_date ? ` (${item.resignation_date})` : ""}
+                                                                    </span>
+                                                                )
                                                             )}
                                                         </td>
                                                     </tr>
