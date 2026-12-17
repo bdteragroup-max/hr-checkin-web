@@ -269,23 +269,13 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
                                 </Link>
                             )}
 
-                            {/* ✅ Leave -> link to /admin/leaves */}
+                            {/* ✅ Leave -> Read-only HumanSoft synced history at /admin/leaves */}
                             {hasAccess("/admin/leaves") && (
                                 <Link
                                     href="/admin/leaves"
                                     className={`${styles.navItem} ${isLeavesActive ? styles.active : ""}`}
                                 >
-                                    <span className={styles.navIcon}><SunIcon width={20} /></span>การลา
-                                </Link>
-                            )}
-
-                            {/* ✅ OT Requests -> link to /admin/ot */}
-                            {hasAccess("/admin/ot") && (
-                                <Link
-                                    href="/admin/ot"
-                                    className={`${styles.navItem} ${pathname.startsWith("/admin/ot") ? styles.active : ""}`}
-                                >
-                                    <span className={styles.navIcon}><ClockIcon width={20} /></span>คำขอ OT
+                                    <span className={styles.navIcon}><SunIcon width={20} /></span>ประวัติการลา (HumanSoft)
                                 </Link>
                             )}
 
@@ -451,22 +441,14 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
 
                             {hasAccess("/admin/payroll") && <div className={styles.navSection}>รายงาน</div>}
 
-                            {/* ✅ Payroll / OT menu */}
+                            {/* ✅ Monthly Salary Summary from HumanSoft API (Legacy /admin/payroll disabled) */}
                             {hasAccess("/admin/payroll") && (
-                                <>
-                                    <Link
-                                        href="/admin/payroll"
-                                        className={`${styles.navItem} ${pathname === "/admin/payroll" ? styles.active : ""}`}
-                                    >
-                                        <span className={styles.navIcon}><BanknotesIcon width={20} /></span>ระบบเงินเดือน & OT
-                                    </Link>
-                                    <Link
-                                        href="/admin/payroll/monthly-summary"
-                                        className={`${styles.navItem} ${pathname.startsWith("/admin/payroll/monthly-summary") ? styles.active : ""}`}
-                                    >
-                                        <span className={styles.navIcon}><TableCellsIcon width={20} /></span>สรุปเงินเดือนรายเดือน (Excel)
-                                    </Link>
-                                </>
+                                <Link
+                                    href="/admin/payroll/monthly-summary"
+                                    className={`${styles.navItem} ${pathname.startsWith("/admin/payroll/monthly-summary") ? styles.active : ""}`}
+                                >
+                                    <span className={styles.navIcon}><TableCellsIcon width={20} /></span>สรุปเงินเดือนรายเดือน (Excel)
+                                </Link>
                             )}
                             {/* ✅ Historical Records */}
                             {hasAccess("/admin/records") && (

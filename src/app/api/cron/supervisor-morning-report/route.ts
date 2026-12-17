@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getTodayBangkokISO, getNowBangkok, getBangkokWallClock } from "@/utils/time";
+import { triggerSmartSync } from "@/lib/humansoft";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -67,6 +68,9 @@ export async function GET(req: Request) {
             console.log(`[SUBORDINATE REPORT] Skipping Public Holiday: ${holiday.name} (${dateStr})`);
             return NextResponse.json({ ok: true, status: "SKIP_HOLIDAY", name: holiday.name, date: dateStr });
         }
+
+        // Pull latest HumanSoft punches & leaves before compiling morning report
+        await triggerSmartSync().catch(() => {});
 
         // ── 3. Find employees with active supervisors ──
         // We only care about employees who have a supervisor that is linked to LINE.

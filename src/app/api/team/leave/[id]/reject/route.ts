@@ -7,7 +7,18 @@ export const runtime = "nodejs";
 
 type TokenPayload = { emp_id: string; role: "employee" | "admin" };
 
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(_req: Request, _ctx: { params: Promise<{ id: string }> }) {
+    return NextResponse.json(
+        {
+            ok: false,
+            error: "MOVED_TO_HUMANSOFT",
+            message: "ระบบการอนุมัติใบลาย้ายไปใช้งานผ่านแอป HumanSoft แล้ว",
+        },
+        { status: 403 }
+    );
+}
+
+async function _legacyRejectLeaveDisabled(req: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
         const token = (await cookies()).get("token")?.value;
         if (!token) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });

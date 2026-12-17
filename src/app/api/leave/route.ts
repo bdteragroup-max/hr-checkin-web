@@ -269,7 +269,18 @@ export async function GET() {
     return NextResponse.json({ ok: true, types, list, colleagues });
 }
 
-export async function POST(req: Request) {
+export async function POST(_req: Request) {
+    return NextResponse.json(
+        {
+            ok: false,
+            error: "MOVED_TO_HUMANSOFT",
+            message: "ระบบการยื่นใบลาย้ายไปใช้งานผ่านแอป HumanSoft แล้ว",
+        },
+        { status: 403 }
+    );
+}
+
+async function _legacyLeavePostDisabled(req: Request) {
     const token = (await cookies()).get("token")?.value;
     if (!token) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
 
@@ -558,7 +569,18 @@ export async function POST(req: Request) {
 }
 
 
-export async function PUT(req: Request) {
+export async function PUT(_req: Request) {
+    return NextResponse.json(
+        {
+            ok: false,
+            error: "MOVED_TO_HUMANSOFT",
+            message: "ระบบการแก้ไขใบลาย้ายไปใช้งานผ่านแอป HumanSoft แล้ว",
+        },
+        { status: 403 }
+    );
+}
+
+async function _legacyLeavePutDisabled(req: Request) {
     const token = (await cookies()).get("token")?.value;
     if (!token) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
 
@@ -830,7 +852,18 @@ export async function PUT(req: Request) {
     return NextResponse.json({ ok: true, id, days, minutes });
 }
 
-export async function DELETE(req: Request) {
+export async function DELETE(_req: Request) {
+    return NextResponse.json(
+        {
+            ok: false,
+            error: "MOVED_TO_HUMANSOFT",
+            message: "ระบบการยกเลิกใบลาย้ายไปใช้งานผ่านแอป HumanSoft แล้ว",
+        },
+        { status: 403 }
+    );
+}
+
+async function _legacyLeaveDeleteDisabled(req: Request) {
     const token = (await cookies()).get("token")?.value;
     if (!token) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
 

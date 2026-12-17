@@ -62,7 +62,18 @@ export async function GET() {
     }
 }
 
-export async function PUT(request: Request) {
+export async function PUT(_request: Request) {
+    return NextResponse.json(
+        {
+            ok: false,
+            error: "MOVED_TO_HUMANSOFT",
+            message: "ระบบการอนุมัติ OT ย้ายไปใช้งานผ่านแอป HumanSoft แล้ว",
+        },
+        { status: 403 }
+    );
+}
+
+async function _legacyTeamOtPutDisabled(request: Request) {
     try {
         const token = (await cookies()).get("token")?.value;
         if (!token) return NextResponse.json({ error: "No token" }, { status: 401 });

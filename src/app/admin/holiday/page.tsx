@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import styles from "./holiday.module.css";
-import { CalendarDaysIcon, PlusIcon, CakeIcon } from "@heroicons/react/24/outline";
+import { CalendarDaysIcon, PlusIcon, CakeIcon, InformationCircleIcon } from "@heroicons/react/24/outline";
 
 type HolidayRow = {
     date: string;       // ISO จาก API
@@ -224,6 +224,27 @@ export default function AdminHolidayPage() {
                         {isFetching ? "Loading..." : "Refresh"}
                     </button>
                 </div>
+            </div>
+
+            <div
+                style={{
+                    marginBottom: 16,
+                    padding: "12px 16px",
+                    borderRadius: 12,
+                    background: "#eff6ff",
+                    border: "1px solid #bfdbfe",
+                    color: "#1e40af",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                }}
+            >
+                <InformationCircleIcon width={19} style={{ flexShrink: 0 }} />
+                <span>
+                    กรุณาตั้งค่าวันหยุดประจำปีในหน้านี้ให้ตรงกับปฏิทินวันหยุดในระบบ HumanSoft เนื่องจากระบบส่งออกไฟล์ Excel สรุปผลประเมิน KPI ใช้ตารางวันหยุดนี้ในการคำนวณจำนวนวันทำงานจริงของพนักงาน
+                </span>
             </div>
 
             {err ? <div className={styles.error}>Error: {err}</div> : null}

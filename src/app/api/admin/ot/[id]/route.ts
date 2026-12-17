@@ -3,6 +3,20 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/adminAuth";
 
 export async function DELETE(
+    _req: Request,
+    _ctx: { params: Promise<{ id: string }> }
+) {
+    return NextResponse.json(
+        {
+            ok: false,
+            error: "MOVED_TO_HUMANSOFT",
+            message: "ระบบจัดการคำขอ OT ย้ายไปใช้งานบน HumanSoft แล้ว",
+        },
+        { status: 403 }
+    );
+}
+
+async function _legacyAdminOtDeleteDisabled(
     req: Request,
     { params }: { params: Promise<{ id: string }> }
 ) {

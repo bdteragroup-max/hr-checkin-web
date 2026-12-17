@@ -5,7 +5,18 @@ import { sendPayslipNotification } from "@/utils/lineMessaging";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(request: Request) {
+export async function POST(_request: Request) {
+    return NextResponse.json(
+        {
+            ok: false,
+            error: "MOVED_TO_HUMANSOFT",
+            message: "ระบบคำนวณเงินเดือนและสลิปเงินเดือนย้ายไปใช้งานบน HumanSoft แล้ว",
+        },
+        { status: 403 }
+    );
+}
+
+async function _legacyPayrollPublishDisabled(request: Request) {
     try {
         await requireAdmin();
         const body = await request.json();

@@ -5,7 +5,18 @@ import { cookies } from "next/headers";
 import { sendOtApprovalFlexMessage, sendEmployeeOtStatusNotification } from "@/utils/lineMessaging";
 import { formatName } from "@/utils/formatName";
 
-export async function POST(request: Request) {
+export async function POST(_request: Request) {
+    return NextResponse.json(
+        {
+            ok: false,
+            error: "MOVED_TO_HUMANSOFT",
+            message: "ระบบการขอ OT ย้ายไปใช้งานผ่านแอป HumanSoft แล้ว",
+        },
+        { status: 403 }
+    );
+}
+
+async function _legacyOtPostDisabled(request: Request) {
     try {
         const token = (await cookies()).get("token")?.value;
         if (!token) return NextResponse.json({ error: "No token provided" }, { status: 401 });
@@ -206,7 +217,18 @@ export async function GET(request: Request) {
     }
 }
 
-export async function DELETE(request: Request) {
+export async function DELETE(_request: Request) {
+    return NextResponse.json(
+        {
+            ok: false,
+            error: "MOVED_TO_HUMANSOFT",
+            message: "ระบบการขอ OT ย้ายไปใช้งานผ่านแอป HumanSoft แล้ว",
+        },
+        { status: 403 }
+    );
+}
+
+async function _legacyOtDeleteDisabled(request: Request) {
     try {
         const token = (await cookies()).get("token")?.value;
         if (!token) return NextResponse.json({ error: "No token" }, { status: 401 });

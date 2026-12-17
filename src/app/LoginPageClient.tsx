@@ -14,7 +14,7 @@ function LoginContent() {
 
     useEffect(() => {
         // Pre-fetch the main app to speed up the transition
-        router.prefetch("/app");
+        router.prefetch("/directory");
     }, [router]);
 
     const [emp_id, setEmpId] = useState("");
@@ -64,8 +64,9 @@ function LoginContent() {
                 return setMsg(data?.message || data?.error || "เข้าสู่ระบบไม่สำเร็จ");
             }
             
-            // Redirect to callbackUrl if present, otherwise default to home
-            router.push(callbackUrl || "/app");
+            // Redirect to callbackUrl if present (unless legacy /app), otherwise default to /directory
+            const target = callbackUrl && callbackUrl !== "/app" ? callbackUrl : "/directory";
+            router.push(target);
         } catch {
             setMsg("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
         } finally {

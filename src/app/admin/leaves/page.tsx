@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import styles from "../page.module.css"; // ✅ ใช้ CSS admin ใหญ่
-import { ExclamationTriangleIcon, CheckCircleIcon, XCircleIcon, DocumentTextIcon, InboxIcon, ChartBarIcon, ClipboardDocumentListIcon, ArrowDownTrayIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { ExclamationTriangleIcon, DocumentTextIcon, InboxIcon, ChartBarIcon, ArrowDownTrayIcon, ArrowPathIcon, InformationCircleIcon } from "@heroicons/react/24/outline";
 import { formatTime24h, formatDateThai } from "@/utils/time";
 
 type LeaveRow = {
@@ -84,10 +84,8 @@ function normalizeReason(s: string) {
 
 export default function AdminLeavesPage() {
     const queryClient = useQueryClient();
-    const [mutationErr, setMutationErr] = useState("");
-    const [processingId, setProcessingId] = useState<string | null>(null); // ✅ Track which row is being processed
-    const [confirmModal, setConfirmModal] = useState<{ isOpen: boolean, type: "approved" | "rejected", leaveId: string } | null>(null);
-    const [rejectReason, setRejectReason] = useState("");
+    const [syncingHs, setSyncingHs] = useState(false);
+    const [syncMsg, setSyncMsg] = useState("");
     const [viewMode, setViewMode] = useState<"list" | "report">("list");
     const [showEmployeeDetail, setShowEmployeeDetail] = useState(false);
     const [selectedMonth, setSelectedMonth] = useState<string>(""); // YYYY-MM
@@ -120,7 +118,7 @@ export default function AdminLeavesPage() {
         }
     });
 
-    const err = (error ? (error as Error).message : "") || mutationErr;
+    const err = error ? (error as Error).message : "";
 
     // ✅ Client filter by reason
     const filteredByReason = useMemo(() => {
@@ -300,67 +298,30 @@ export default function AdminLeavesPage() {
         document.body.removeChild(link);
     }
 
-    function approveLeave(id: string, nextStatus: "approved" | "rejected") {
-        if (processingId) return;
-        setRejectReason("");
-        setConfirmModal({ isOpen: true, type: nextStatus, leaveId: id });
-    }
-
-    async function executeApproveLeave() {
-        if (!confirmModal) return;
-        const { type, leaveId } = confirmModal;
-        
-        if (type === "rejected" && !rejectReason.trim()) return;
-
-        setProcessingId(leaveId);
-        setMutationErr("");
-        setConfirmModal(null);
-
+    async function syncLeavesFromHumanSoft() {
+        setSyncingHs(true);
+        setSyncMsg("");
         try {
-            const endpoint = type === "approved" ? "approve" : "reject";
-            const body = type === "rejected" ? JSON.stringify({ reason: rejectReason }) : undefined;
-
-            const res = await fetch(`/api/admin/leaves/${leaveId}/${endpoint}`, {
+            const today = todayISO_BKK();
+            const firstOfMonth = `${today.slice(0, 8)}01`;
+            const from = startDate || firstOfMonth;
+            const to = endDate || today;
+            const res = await fetch("/api/admin/humansoft/sync", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body
+                body: JSON.stringify({ date_from: from, date_to: to }),
             });
             const data = await res.json().catch(() => null);
             if (!res.ok) {
-                if (data?.error === "ALREADY_PROCESSED") {
-                    setMutationErr("คำขอนี้ดำเนินการไปแล้ว");
-                } else {
-                    setMutationErr(data?.error || `HTTP_${res.status}`);
-                }
-                queryClient.invalidateQueries({ queryKey: ['admin-leaves'] });
-                return;
-            }
-            queryClient.invalidateQueries({ queryKey: ['admin-leaves'] });
-        } catch (e: any) {
-            setMutationErr(e?.message || "ACTION_FAILED");
-        } finally {
-            setProcessingId(null);
-        }
-    }
-
-    async function deleteLeave(id: string) {
-        if (!confirm("คุณแน่ใจหรือไม่ที่จะลบรายการนี้? การลบจะไม่สามารถกู้คืนได้")) return;
-        setProcessingId(id);
-        setMutationErr("");
-        try {
-            const res = await fetch(`/api/admin/leaves/${id}`, {
-                method: "DELETE",
-            });
-            const data = await res.json().catch(() => null);
-            if (!res.ok) {
-                setMutationErr(data?.error || `DELETE_FAILED_${res.status}`);
+                setSyncMsg(`ซิงค์ไม่สำเร็จ: ${data?.error || res.status}`);
             } else {
-                queryClient.invalidateQueries({ queryKey: ['admin-leaves'] });
+                setSyncMsg(`ซิงค์ข้อมูลจาก HumanSoft สำเร็จ (${from} ถึง ${to})`);
+                queryClient.invalidateQueries({ queryKey: ["admin-leaves"] });
             }
         } catch (e: any) {
-            setMutationErr(e?.message || "DELETE_ERROR");
+            setSyncMsg(`ซิงค์ไม่สำเร็จ: ${e?.message || "NETWORK_ERROR"}`);
         } finally {
-            setProcessingId(null);
+            setSyncingHs(false);
         }
     }
 
@@ -369,13 +330,76 @@ export default function AdminLeavesPage() {
             <>
                 <div className={styles.pageHeader}>
                     <div>
-                        <h1 className={styles.pageTitle}>จัดการการลา</h1>
-                        <div className={styles.pageSubtitle}>ตรวจสอบและสรุปข้อมูลการลาของพนักงาน</div>
+                        <h1 className={styles.pageTitle}>ประวัติการลา (ซิงค์จาก HumanSoft)</h1>
+                        <div className={styles.pageSubtitle}>
+                            ดูประวัติและส่งออกข้อมูลการลาที่ซิงค์มาจากระบบ HumanSoft (โหมดอ่านอย่างเดียว)
+                        </div>
                     </div>
-                    <div style={{ display: "flex", gap: 10 }}>
-                        {/* Report toggle removed as requested */}
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button
+                            type="button"
+                            className={viewMode === "list" ? styles.btnPrimary : styles.btnExport}
+                            onClick={() => setViewMode("list")}
+                        >
+                            รายการประวัติ
+                        </button>
+                        <button
+                            type="button"
+                            className={viewMode === "report" ? styles.btnPrimary : styles.btnExport}
+                            onClick={() => setViewMode("report")}
+                        >
+                            สรุปรายแผนก/รายเดือน
+                        </button>
+                        <button
+                            type="button"
+                            className={styles.btnExport}
+                            onClick={syncLeavesFromHumanSoft}
+                            disabled={syncingHs}
+                            style={{ background: "#ecfdf5", color: "#059669", borderColor: "#a7f3d0" }}
+                        >
+                            <ArrowPathIcon width={16} className={syncingHs ? "animate-spin" : ""} />
+                            {syncingHs ? "กำลังซิงค์ HumanSoft..." : "ซิงค์จาก HumanSoft"}
+                        </button>
                     </div>
                 </div>
+
+                <div
+                    style={{
+                        marginBottom: 16,
+                        padding: "12px 16px",
+                        borderRadius: 12,
+                        background: "#eff6ff",
+                        border: "1px solid #bfdbfe",
+                        color: "#1e40af",
+                        fontSize: 13,
+                        fontWeight: 600,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                    }}
+                >
+                    <InformationCircleIcon width={19} style={{ flexShrink: 0 }} />
+                    <span>
+                        หน้านี้แสดงข้อมูลการลาแบบอ่านอย่างเดียว (Read-Only) จากข้อมูลที่ซิงค์มาจาก HumanSoft — การยื่นใบลาและการอนุมัติใบลาดำเนินการผ่านแอป HumanSoft โดยตรง
+                    </span>
+                </div>
+
+                {syncMsg && (
+                    <div
+                        style={{
+                            marginBottom: 14,
+                            padding: "10px 14px",
+                            borderRadius: 10,
+                            background: syncMsg.includes("ไม่สำเร็จ") ? "#fef2f2" : "#ecfdf5",
+                            border: `1px solid ${syncMsg.includes("ไม่สำเร็จ") ? "#fecaca" : "#a7f3d0"}`,
+                            color: syncMsg.includes("ไม่สำเร็จ") ? "#b91c1c" : "#047857",
+                            fontSize: 13,
+                            fontWeight: 600,
+                        }}
+                    >
+                        {syncMsg}
+                    </div>
+                )}
 
                 {viewMode === "list" ? (
                     <>
@@ -438,107 +462,9 @@ export default function AdminLeavesPage() {
 
                         {err ? <div className={styles.errorMsg} style={{ display: "flex", alignItems: "center", gap: 6 }}><ExclamationTriangleIcon width={18} /> {err}</div> : null}
 
-                        <div className={styles.tableWrap} style={{ marginBottom: 18 }}>
-                            <div className={styles.tableHeader}>
-                                <div className={styles.tableHeaderTitle}>รออนุมัติ</div>
-                                <span className={styles.rowCount}>{pendingLeave.length} รายการ</span>
-                            </div>
-
-                            <div className={styles.tableScroll}>
-                                {pendingLeave.length === 0 && !leaveLoading ? (
-                                    <div className={styles.emptyState} style={{ padding: 16 }}>ไม่มีรายการรออนุมัติ</div>
-                                ) : (
-                                    <table className={styles.table} style={{ minWidth: 1050 }}>
-                                        <thead>
-                                            <tr>
-                                                <th style={{ width: "18%", minWidth: 160 }}>พนักงาน (Employee)</th>
-                                                <th style={{ width: "12%", minWidth: 120 }}>ประเภท (Type)</th>
-                                                <th style={{ width: "18%", minWidth: 160 }}>วันที่ (Date)</th>
-                                                <th style={{ width: "10%", minWidth: 110, textAlign: "center" }}>จำนวน (Duration)</th>
-                                                <th style={{ width: "16%", minWidth: 140 }}>เหตุผล (Reason)</th>
-                                                <th style={{ width: "12%", minWidth: 130 }}>ผู้รับผิดชอบแทน</th>
-                                                <th style={{ width: "60px", minWidth: 60, textAlign: "center" }}>ไฟล์</th>
-                                                <th style={{ width: "140px", minWidth: 140, textAlign: "center" }}>จัดการ</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {pendingLeave.map((r) => {
-                                                const displayDuration = formatLeaveMins(r.minutes || (r.days ? r.days * 480 : undefined));
-                                                return (
-                                                    <tr key={r.id} className={styles.clickableRow}>
-                                                        <td style={{ overflow: "hidden" }}>
-                                                            <div style={{ fontWeight: 700, color: "var(--text)", wordBreak: "break-word" }}>{r.name || "-"}</div>
-                                                            <div style={{ fontSize: 11, color: "var(--text4)", marginTop: 4, display: "flex", gap: 4, alignItems: "center" }}>
-                                                                <span className={styles.monoText}>{r.emp_id}</span> <span style={{ opacity: 0.5 }}>•</span> <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{r.employees?.departments?.name || "ไม่ระบุแผนก"}</span>
-                                                            </div>
-                                                        </td>
-                                                        <td style={{ fontWeight: 500, color: "var(--text2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.leave_type || "-"}</td>
-                                                        <td style={{ fontSize: 12, color: "var(--text2)" }}>
-                                                            <div style={{ fontWeight: 600 }}>{fmtDateTime(r.start_at || r.start_date)}</div>
-                                                            <div style={{ opacity: 0.6 }}>ถึง {fmtDateTime(r.end_at || r.end_date)}</div>
-                                                            {r.substitute_date && (
-                                                                <div style={{ color: "#ec4899", fontWeight: 700, marginTop: 4 }}>
-                                                                    สลับเป็น: {fmtDate(r.substitute_date)}
-                                                                </div>
-                                                            )}
-                                                        </td>
-                                                        <td style={{ textAlign: "center" }}>
-                                                            <span className={`${styles.badge} ${styles.blue}`} style={{ fontWeight: 700 }}>{displayDuration}</span>
-                                                        </td>
-                                                        <td style={{ overflow: "hidden" }}>
-                                                            <div style={{ fontSize: 11, color: "var(--text3)", lineHeight: 1.4, overflow: "hidden", textOverflow: "ellipsis", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }} title={r.reason || undefined}>
-                                                                {normalizeReason(r.reason || "")}
-                                                            </div>
-                                                        </td>
-                                                        <td style={{ color: "var(--text2)", fontSize: 11, fontWeight: 500, lineHeight: 1.4 }}>{r.handover_person || "—"}</td>
-                                                        <td style={{ textAlign: "center" }}>
-                                                            {r.attachment_url ? (
-                                                                <div style={{ display: "flex", gap: 4, justifyContent: "center", flexWrap: "wrap" }}>
-                                                                    {r.attachment_url.split(",").map((url, i) => (
-                                                                        <a key={i} href={url} target="_blank" rel="noreferrer" title={`ดูเอกสารแนบ ${i + 1}`} style={{ color: "var(--blue)" }}>
-                                                                            <DocumentTextIcon width={24} />
-                                                                        </a>
-                                                                    ))}
-                                                                </div>
-                                                            ) : "—"}
-                                                        </td>
-                                                        <td>
-                                                            <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "center" }}>
-                                                                <span className={badgeClass(r.status)} style={{ fontSize: 10, padding: "2px 8px" }}>
-                                                                    {r.status === "pending_hr" ? "รอ HR อนุมัติ" : "รอหัวหน้าอนุมัติ"}
-                                                                </span>
-                                                                <div style={{ display: "flex", gap: 6 }}>
-                                                                    <button
-                                                                        className={styles.btnApprove}
-                                                                        onClick={() => approveLeave(r.id, "approved")}
-                                                                        disabled={!!processingId || (r.status !== "pending" && r.status !== "pending_hr")}
-                                                                        style={{ height: 28, padding: "0 8px", fontSize: 11 }}
-                                                                    >
-                                                                        <CheckCircleIcon width={12} /> อนุมัติ
-                                                                    </button>
-                                                                    <button
-                                                                        className={styles.btnReject}
-                                                                        onClick={() => approveLeave(r.id, "rejected")}
-                                                                        disabled={!!processingId || (r.status !== "pending" && r.status !== "pending_hr")}
-                                                                        style={{ height: 28, padding: "0 8px", fontSize: 11 }}
-                                                                    >
-                                                                        <XCircleIcon width={12} /> ไม่อนุมัติ
-                                                                    </button>
-                                                                </div>
-                                                            </div>
-                                                        </td>
-                                                    </tr>
-                                                );
-                                            })}
-                                        </tbody>
-                                    </table>
-                                )}
-                            </div>
-                        </div>
-
                         <div className={styles.tableWrap}>
                             <div className={styles.tableHeader}>
-                                <div className={styles.tableHeaderTitle} style={{ display: "flex", alignItems: "center", gap: 6 }}><DocumentTextIcon width={20} /> ประวัติการลาทั้งหมด</div>
+                                <div className={styles.tableHeaderTitle} style={{ display: "flex", alignItems: "center", gap: 6 }}><DocumentTextIcon width={20} /> ประวัติการลาทั้งหมด (Read-Only)</div>
                                 <span className={styles.rowCount}>{filteredByReason.length} รายการ</span>
                             </div>
 
@@ -558,7 +484,7 @@ export default function AdminLeavesPage() {
                                                 <th style={{ width: "16%", minWidth: 140 }}>เหตุผล (Reason)</th>
                                                 <th style={{ width: "12%", minWidth: 130 }}>ผู้รับผิดชอบแทน</th>
                                                 <th style={{ width: "60px", minWidth: 60, textAlign: "center" }}>ไฟล์</th>
-                                                <th style={{ width: "160px", minWidth: 160, textAlign: "center" }}>สถานะ / จัดการ</th>
+                                                <th style={{ width: "130px", minWidth: 130, textAlign: "center" }}>สถานะ</th>
                                             </tr>
                                         </thead>
                                         <tbody>
@@ -621,24 +547,13 @@ export default function AdminLeavesPage() {
                                                             </div>
                                                         ) : "—"}
                                                     </td>
-                                                    <td>
-                                                        <div style={{ display: "flex", alignItems: "center", gap: 10, justifyContent: "center" }}>
-                                                            <span className={badgeClass(r.status)}>
-                                                                {r.status === "approved" ? "อนุมัติ"
-                                                                    : r.status === "rejected" ? "ไม่อนุมัติ"
-                                                                        : r.status === "cancelled" ? "ยกเลิกแล้ว"
-                                                                            : (r.status === "pending_hr" ? "รอ HR อนุมัติ" : "รอหัวหน้าอนุมัติ")}
-                                                            </span>
-                                                            <button
-                                                                className={styles.btnDangerGhost}
-                                                                style={{ padding: '0 10px', height: 32, fontSize: 11 }}
-                                                                onClick={() => deleteLeave(r.id)}
-                                                                disabled={!!processingId}
-                                                                title="ลบรายการ"
-                                                            >
-                                                                <XCircleIcon width={14} /> ลบ
-                                                            </button>
-                                                        </div>
+                                                    <td style={{ textAlign: "center" }}>
+                                                        <span className={badgeClass(r.status)}>
+                                                            {r.status === "approved" ? "อนุมัติแล้ว"
+                                                                : r.status === "rejected" ? "ไม่อนุมัติ"
+                                                                    : r.status === "cancelled" ? "ยกเลิกแล้ว"
+                                                                        : (r.status === "pending_hr" ? "รอ HR (ข้อมูลเก่า)" : "รออนุมัติ (ข้อมูลเก่า)")}
+                                                        </span>
                                                     </td>
                                                 </tr>
                                             ))}
@@ -785,52 +700,6 @@ export default function AdminLeavesPage() {
     return (
         <div className={styles.content} style={{ padding: 0 }}>
             {renderLeave()}
-            {confirmModal && typeof document !== 'undefined' && createPortal(
-                <div className={styles.modalOverlay} onClick={e => { if (e.target === e.currentTarget) setConfirmModal(null); }}>
-                    <div className={styles.modal}>
-                        <div className={styles.modalHeader}>
-                            <span className={styles.modalTitle} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                                {confirmModal.type === 'approved' ? <CheckCircleIcon width={20} style={{ color: 'var(--ok)' }}/> : <XCircleIcon width={20} style={{ color: 'var(--bad)' }}/>} 
-                                {confirmModal.type === 'approved' ? "ยืนยันการอนุมัติ" : "ระบุเหตุผลที่ไม่อนุมัติ"}
-                            </span>
-                            <button className={styles.modalClose} onClick={() => setConfirmModal(null)}><XMarkIcon width={24} /></button>
-                        </div>
-                        
-                        <div className={styles.modalBody}>
-                            {confirmModal.type === 'approved' ? (
-                                <div style={{ fontSize: 14, color: 'var(--text2)', marginBottom: 16 }}>
-                                    คุณแน่ใจหรือไม่ว่าต้องการอนุมัติใบลานี้?
-                                </div>
-                            ) : (
-                                <div style={{ marginBottom: 16 }}>
-                                    <label className={styles.formLabel}>เหตุผล (Reject reason):</label>
-                                    <textarea 
-                                        className={styles.formTextarea} 
-                                        style={{ width: '100%', minHeight: 80, marginTop: 8 }}
-                                        value={rejectReason} 
-                                        onChange={e => setRejectReason(e.target.value)} 
-                                        placeholder="ระบุเหตุผลที่ไม่อนุมัติ"
-                                        autoFocus
-                                    />
-                                </div>
-                            )}
-                        </div>
-
-                        <div className={styles.modalFooter} style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-                            <button className={styles.btnLogout} style={{ height: 36, padding: '0 16px' }} onClick={() => setConfirmModal(null)}>ยกเลิก</button>
-                            <button 
-                                className={confirmModal.type === 'approved' ? styles.btnApprove : styles.btnReject} 
-                                style={{ height: 36, padding: '0 16px' }} 
-                                onClick={executeApproveLeave}
-                                disabled={confirmModal.type === 'rejected' && !rejectReason.trim()}
-                            >
-                                {confirmModal.type === 'approved' ? "ยืนยันอนุมัติ" : "ยืนยันไม่อนุมัติ"}
-                            </button>
-                        </div>
-                    </div>
-                </div>,
-                document.body
-            )}
         </div>
     );
 }

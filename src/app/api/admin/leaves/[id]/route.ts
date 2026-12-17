@@ -3,6 +3,20 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/adminAuth";
 
 export async function DELETE(
+    _req: Request,
+    _ctx: { params: Promise<{ id: string }> }
+) {
+    return NextResponse.json(
+        {
+            ok: false,
+            error: "READ_ONLY_HUMANSOFT",
+            message: "หน้าจัดการการลาปรับเป็นโหมดดูประวัติจาก HumanSoft อย่างเดียวแล้ว",
+        },
+        { status: 403 }
+    );
+}
+
+async function _legacyAdminDeleteLeaveDisabled(
     req: Request,
     { params }: { params: Promise<{ id: string }> }
 ) {

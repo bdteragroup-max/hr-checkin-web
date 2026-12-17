@@ -21,6 +21,20 @@ function jsonSafe<T>(v: T): any {
 
 export async function POST(
     _req: Request,
+    _ctx: { params: Promise<{ id: string }> }
+) {
+    return NextResponse.json(
+        {
+            ok: false,
+            error: "READ_ONLY_HUMANSOFT",
+            message: "หน้าจัดการการลาปรับเป็นโหมดดูประวัติจาก HumanSoft อย่างเดียวแล้ว กรุณาอนุมัติใบลาบนระบบ HumanSoft",
+        },
+        { status: 403 }
+    );
+}
+
+async function _legacyAdminApproveLeaveDisabled(
+    _req: Request,
     ctx: { params: Promise<{ id: string }> }
 ) {
     try {

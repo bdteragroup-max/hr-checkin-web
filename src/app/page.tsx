@@ -13,7 +13,7 @@ export default async function Home() {
         try {
             const payload = verifyToken(token);
             if (payload && payload.emp_id) {
-                redirect("/app");
+                redirect("/directory");
             }
         } catch (e) {
             // Gracefully ignore expired or invalid JWT token and show LoginPage

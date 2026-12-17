@@ -217,6 +217,17 @@ export async function POST(req: Request) {
     if (!["Check-in", "Check-out", "Project-In", "Project-Out", "Offsite-In", "Offsite-Out", "Trip-Update"].includes(type))
         return NextResponse.json({ error: "INVALID_TYPE" }, { status: 400 });
 
+    // 🚫 Regular office Check-in / Check-out has moved to HumanSoft (only Project / Offsite / Trip check-ins remain active on web)
+    if (type === "Check-in" || (type === "Check-out" && !is_trip)) {
+        return NextResponse.json(
+            {
+                error: "MOVED_TO_HUMANSOFT",
+                message: "การลงเวลาเข้า-ออกงานปกติย้ายไปใช้งานผ่านแอป HumanSoft แล้ว",
+            },
+            { status: 403 }
+        );
+    }
+
     if (!branch_id)
         return NextResponse.json({ error: "MISSING_BRANCH" }, { status: 400 });
 
@@ -310,18 +321,6 @@ export async function POST(req: Request) {
     if (customer_id && !project)
         return NextResponse.json({ error: "INVALID_PROJECT" }, { status: 400 });
 
-    // Block Late Check-ins after 12:00 PM without morning leave (Allowed for Offsite and Project check-ins)
-    if (type === "Check-in") {
-        const isBlocked = await isCheckinBlockedAfterNoon(auth.emp.emp_id, date_key, prisma);
-        if (isBlocked) {
-            console.log(`[CHECKIN_403] Check-in blocked after 12:00 PM for ${auth.emp.emp_id}. No morning leave.`);
-            return NextResponse.json({
-                error: "LATE_CHECKIN_BLOCKED",
-                message: "ไม่อนุญาตให้เช็คอินหลัง 12:00 น. หากไม่มีการยื่นใบลาช่วงเช้า"
-            }, { status: 403 });
-        }
-    }
-
     const isProject = type.startsWith("Project");
     const isOffsite = type.startsWith("Offsite") || type === "Trip-Update" || is_trip;
 
@@ -393,7 +392,7 @@ export async function POST(req: Request) {
     let row: any;
     try {
         row = await prisma.$transaction(async (tx) => {
-            if (type === "Check-in" || type === "Check-out") {
+            if (type === "Check-out") {
                 const lastAction = await tx.checkins.findFirst({
                     where: { emp_id: auth.emp.emp_id, date_key: effective_date_key },
                     orderBy: { timestamp: "desc" }
@@ -485,9 +484,9 @@ export async function POST(req: Request) {
                     targetLineIds.push(process.env.HR_LINE_USER_ID);
                 }
 
-                const { sendTripUpdateNotification, sendCheckoutOtVerificationNotification } = await import("@/utils/lineMessaging");
+                const { sendTripUpdateNotification } = await import("@/utils/lineMessaging");
 
-                // Case 1: Trip or Manual Update
+                // Trip or Manual Update notification (OT & reverse HumanSoft push disabled — handled in HumanSoft)
                 if (is_trip || (type as string) === "Trip-Update") {
                     if (targetLineIds.length > 0) {
                         const [locPart, notePart] = (remark || "").split(" | ");
@@ -502,143 +501,20 @@ export async function POST(req: Request) {
                         });
                     }
                 }
-
-                // Case 2: Check-out with OT Verification
-                if (type === "Check-out") {
-                    const approvedOt = await prisma.ot_requests.findFirst({
-                        where: {
-                            emp_id: auth.emp.emp_id,
-                            date_for: date_key,
-                            status: "approved"
-                        },
-                        orderBy: { created_at: "desc" }
-                    });
-
-                    if (approvedOt) {
-                        const actualOut = new Date();
-                        const requestedEnd = new Date(approvedOt.end_time);
-
-                        // Calculate diff in minutes
-                        const diffMins = Math.floor((actualOut.getTime() - requestedEnd.getTime()) / 60000);
-                        const hasDiscrepancy = diffMins < -5; // Left more than 5 mins early
-                        const status = hasDiscrepancy ? "early" : (diffMins > 15 ? "late" : "ontime");
-
-                        // Update OT record
-                        await prisma.ot_requests.update({
-                            where: { id: approvedOt.id },
-                            data: {
-                                actual_end_at: actualOut,
-                                has_discrepancy: hasDiscrepancy
-                            }
-                        });
-
-                        // Get Check-in for "Actual In" time
-                        const checkIn = todaysCheckins.find(c => c.type === "Check-in");
-                        const actualInStr = checkIn ? "บันทึกเข้า" : "—"; // simplified for now or fetch full record
-
-                        // Send Verification Notification
-                        await sendCheckoutOtVerificationNotification({
-                            empName: auth.emp.name,
-                            dateFor: date_key.toLocaleDateString("th-TH"),
-                            requestedTime: `${new Date(approvedOt.start_time).toLocaleTimeString("th-TH", { timeZone: "Asia/Bangkok", hour: '2-digit', minute: '2-digit' })} - ${requestedEnd.toLocaleTimeString("th-TH", { timeZone: "Asia/Bangkok", hour: '2-digit', minute: '2-digit' })}`,
-                            actualIn: checkIn ? "ช่วงเช้า" : "—", // In a real scenario, we'd fetch the exact time
-                            actualOut: actualOut.toLocaleTimeString("th-TH", { timeZone: "Asia/Bangkok", hour: '2-digit', minute: '2-digit' }),
-                            status,
-                            diffMins: Math.abs(diffMins),
-                            photoUrl: photo_url!
-                        });
-                    }
-                }
             } catch (e) {
                 console.error("[API/CHECKIN] Notification Error:", e);
             }
         };
 
-        // Case 3: Auto-Trigger OT Request (New Requirement)
-        if (type === "Check-out" && is_trip && empWithPosition?.job_positions?.is_ot_eligible) {
-            const handleAutoOT = async () => {
-                try {
-                    const now = getBangkokWallClock();
-                    const workEndH = 17;
-                    const workEndM = 0;
-
-                    const otThresholdH = 17;
-                    const otThresholdM = 30; // OT eligibility starts after 17:30
-
-                    const nowMin = now.getHours() * 60 + now.getMinutes();
-                    const thresholdMin = otThresholdH * 60 + otThresholdM;
-
-                    if (nowMin >= thresholdMin) {
-                        // Check if OT request already exists for today
-                        const existingOt = await prisma.ot_requests.findFirst({
-                            where: {
-                                emp_id: auth.emp.emp_id,
-                                date_for: effective_date_key,
-                                status: { not: "rejected" }
-                            }
-                        });
-
-                        if (!existingOt) {
-                            const y = effective_date_key.getFullYear();
-                            const m = String(effective_date_key.getMonth() + 1).padStart(2, '0');
-                            const d = String(effective_date_key.getDate()).padStart(2, '0');
-                            const bkkDateStr = `${y}-${m}-${d}`;
-                            const startTime = new Date(`${bkkDateStr}T${String(workEndH).padStart(2, '0')}:${String(workEndM).padStart(2, '0')}:00+07:00`);
-                            const actualEndTime = new Date(); // Current UTC time
-
-                            const totalHours = (actualEndTime.getTime() - startTime.getTime()) / (1000 * 60 * 60);
-
-                            await prisma.ot_requests.create({
-                                data: {
-                                    emp_id: auth.emp.emp_id,
-                                    date_for: effective_date_key,
-                                    start_time: startTime,
-                                    end_time: actualEndTime,
-                                    total_hours: Number(totalHours.toFixed(2)),
-                                    reason: "Trip Log Check-out / อัตโนมัติ",
-                                    status: "pending",
-                                    supervisor_id: (auth.emp as any).supervisor_id || null
-                                }
-                            });
-                        }
-                    }
-                } catch (e) {
-                    console.error("[API/CHECKIN] Auto-OT Error:", e);
-                }
-            };
-            handleAutoOT();
-        }
-
         // 🔥 Execute without await to avoid blocking the main API response
         handleNotification();
     }
-
-    // 🌐 HumanSoft Time Attendance Sync (Non-blocking Background Task)
-    const handleHumanSoftSync = async () => {
-        try {
-            const { sendAttendanceToHumanSoft } = await import("@/lib/humansoft");
-            await sendAttendanceToHumanSoft({
-                emp_id: auth.emp.emp_id,
-                type: type as string,
-                timestamp: getNowBangkok(),
-                effective_date_key,
-                lat,
-                lon,
-                remark,
-                branch_name: branch?.name || null,
-                photo_url
-            });
-        } catch (e) {
-            console.error("[API/CHECKIN] HumanSoft Sync Error:", e);
-        }
-    };
-    handleHumanSoftSync();
 
     return NextResponse.json({
         ok: true,
         id: row?.createdCheckin ? row.createdCheckin.id.toString() : row.id.toString(), // 🔥 FIX BigInt
         distance: Math.round(distance),
         coin_awarded: row?.coin_awarded || false,
-        auto_ot: type === "Check-out" && is_trip && empWithPosition?.job_positions?.is_ot_eligible
+        auto_ot: false
     });
 }

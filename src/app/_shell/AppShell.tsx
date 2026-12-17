@@ -31,19 +31,15 @@ import {
 } from "@heroicons/react/24/outline";
 
 const NAV_MAIN_BASE = [
-    { id: "checkin", href: "/app", icon: ClockIcon, label: "เช็คอิน", sub: "Check-in" },
     { id: "directory", href: "/directory", icon: UserGroupIcon, label: "รายชื่อพนักงาน", sub: "Directory" },
     { id: "project-checkin", href: "/project-checkin", icon: BuildingOfficeIcon, label: "เช็คอินโครงการ", sub: "Project Check-in", isProject: true },
     { id: "offsite-checkin", href: "/offsite-checkin", icon: GlobeAltIcon, label: "เช็คอินนอกสถานที่", sub: "Offsite Check-in" },
     { id: "trip-log", href: "/trip-log", icon: MapPinIcon, label: "เดินทางต่างจังหวัด", sub: "Trip Mode" },
     { id: "missing-checkin-report", href: "/missing-checkin-report", icon: DocumentTextIcon, label: "คำร้องขอเงินคืน (ลงเวลาไม่ครบ)", sub: "Refund Request" },
-    { id: "leave", href: "/leave", icon: ClipboardDocumentListIcon, label: "ลางาน", sub: "Leave" },
     { id: "travel", href: "/travel-allowance", icon: TruckIcon, label: "เบี้ยเลี้ยง", sub: "Travel" },
-    { id: "ot", href: "/ot-request", icon: FireIcon, label: "ขอ OT", sub: "OT Request" },
     { id: "car-borrow", href: "/car-borrow", icon: TruckIcon, label: "จองรถยนต์", sub: "Car Booking" },
     { id: "equipment", href: "/assets/borrow?type=equipment", icon: CubeIcon, label: "ยืมอุปกรณ์", sub: "Borrow Equipment" },
     { id: "items", href: "/assets/borrow?type=item", icon: ClipboardDocumentListIcon, label: "ยืมสินค้า/สิ่งของ", sub: "Borrow Item" },
-    { id: "payslip", href: "/payslip", icon: DocumentTextIcon, label: "สลิปเงินเดือน", sub: "My Payslips" },
     { id: "meeting-rooms", href: "/meeting-rooms", icon: BuildingOffice2Icon, label: "จองห้องประชุม", sub: "Meeting Rooms" },
     { id: "my-tasks", href: "/my-tasks", icon: ClipboardDocumentCheckIcon, label: "งานของฉัน", sub: "My Tasks" },
     { id: "kpi", href: "/kpi", icon: PresentationChartLineIcon, label: "KPI ของฉัน", sub: "My KPIs" },
@@ -137,8 +133,6 @@ export default function AppShell({ children }: { children: ReactNode }) {
     });
 
     if (isSupervisor) {
-        navMain.push({ id: "team-leaves", href: "/team-leaves", icon: ClipboardDocumentCheckIcon, label: "อนุมัติลา", sub: "Team Leaves" });
-        navMain.push({ id: "team-ot", href: "/team-ot", icon: CalendarDaysIcon, label: "อนุมัติ OT", sub: "Team OT" });
         navMain.push({ id: "team-missing-checkin", href: "/team/missing-checkin-reports", icon: DocumentTextIcon, label: "อนุมัติคำร้องขอเงินคืน (ลงเวลาไม่ครบ)", sub: "Team Refund Requests" });
         navMain.push({ id: "team-travel", href: "/team/travel-claims", icon: UserGroupIcon, label: "อนุมัติเบี้ยเลี้ยงทีม", sub: "Team Travel" });
         navMain.push({ id: "team-commission", href: "/team/commission-claims", icon: BanknotesIcon, label: "อนุมัติค่าคอมทีม", sub: "Team Commission" });

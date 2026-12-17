@@ -53,7 +53,18 @@ export async function GET(request: Request) {
     }
 }
 
-export async function POST(request: Request) {
+export async function POST(_request: Request) {
+    return NextResponse.json(
+        {
+            ok: false,
+            error: "MOVED_TO_HUMANSOFT",
+            message: "ระบบจัดการคำขอ OT ย้ายไปใช้งานบน HumanSoft แล้ว",
+        },
+        { status: 403 }
+    );
+}
+
+async function _legacyAdminOtPostDisabled(request: Request) {
     const adminPayload = await requireAdmin();
     const adminUser = await prisma.admins.findUnique({
         where: { username: adminPayload.emp_id },

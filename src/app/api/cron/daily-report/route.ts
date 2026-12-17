@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getTodayBangkokISO, formatTime24h, formatDateThai } from "@/utils/time";
+import { triggerSmartSync } from "@/lib/humansoft";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -60,17 +61,19 @@ export async function GET(req: Request) {
     }
 
     try {
+        await triggerSmartSync().catch(() => {});
+
         const { dateStr, date } = todayBangkok();
         const todayStart = date;
         const todayEnd = new Date(date);
         todayEnd.setHours(23, 59, 59, 999);
 
-        // ── 1. Pending Approvals ──
-        const [pendingSupervisor, pendingManagement, pendingHr, pendingOt] = await Promise.all([
-            prisma.leave_requests.count({ where: { status: "pending_supervisor" } }),
-            prisma.leave_requests.count({ where: { status: "pending_management" } }),
-            prisma.leave_requests.count({ where: { status: "pending_hr" } }),
-            prisma.ot_requests.count({ where: { status: "pending" } }),
+        // ── 1. Active Web Pending Approvals (Leave/OT moved to HumanSoft) ──
+        const [pendingMissingCheckin, pendingTravel, pendingCommission, pendingKpi] = await Promise.all([
+            prisma.missing_checkin_reports.count({ where: { status: { in: ["pending_supervisor", "pending_hr"] } } }),
+            prisma.travel_claims.count({ where: { status: { in: ["pending_supervisor", "pending_admin", "pending_hr"] } } }),
+            prisma.commission_claims.count({ where: { status: { in: ["pending_supervisor", "pending_admin", "pending_hr"] } } }),
+            prisma.kpi_evaluations.count({ where: { status: { in: ["pending_supervisor", "PENDING_APPROVAL", "pending_approval"] } } }),
         ]);
 
         // ── 2. Today's Attendance ──
@@ -159,10 +162,10 @@ export async function GET(req: Request) {
                         spacing: "sm",
                         margin: "sm",
                         contents: [
-                            makeRow("🕐 ลารอหัวหน้าอนุมัติ", pendingSupervisor, pendingSupervisor > 0 ? "#ea580c" : "#6b7280"),
-                            makeRow("🕐 ลารอฝ่ายบริหารอนุมัติ", pendingManagement, pendingManagement > 0 ? "#7c3aed" : "#6b7280"),
-                            makeRow("🕐 ลารอ HR อนุมัติ", pendingHr, pendingHr > 0 ? "#ea580c" : "#6b7280"),
-                            makeRow("🕐 OT รออนุมัติ", pendingOt, pendingOt > 0 ? "#ea580c" : "#6b7280"),
+                            makeRow("🕐 คำร้องขอเงินคืนรออนุมัติ", pendingMissingCheckin, pendingMissingCheckin > 0 ? "#ea580c" : "#6b7280"),
+                            makeRow("🕐 เบี้ยเลี้ยง/ที่พักรออนุมัติ", pendingTravel, pendingTravel > 0 ? "#ea580c" : "#6b7280"),
+                            makeRow("🕐 ค่าคอมมิชชั่นรออนุมัติ", pendingCommission, pendingCommission > 0 ? "#7c3aed" : "#6b7280"),
+                            makeRow("🕐 ประเมิน KPI รอดำเนินการ", pendingKpi, pendingKpi > 0 ? "#2563eb" : "#6b7280"),
                         ],
                     },
                     { type: "separator", margin: "lg" },
@@ -192,7 +195,12 @@ export async function GET(req: Request) {
             ok: true,
             report: {
                 date: dateStr,
-                pending: { supervisor: pendingSupervisor, management: pendingManagement, hr: pendingHr, ot: pendingOt },
+                pending: {
+                    missingCheckin: pendingMissingCheckin,
+                    travel: pendingTravel,
+                    commission: pendingCommission,
+                    kpi: pendingKpi,
+                },
                 attendance: { total: totalActive, checkedIn: checkedInCount, late: lateCount, absent: absentCount, onLeave: onLeaveCount },
             },
         });

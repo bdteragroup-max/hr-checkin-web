@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getTodayBangkokISO, formatDateThai } from "@/utils/time";
+import { triggerSmartSync } from "@/lib/humansoft";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -170,12 +171,13 @@ export async function GET(req: Request) {
             return NextResponse.json({ ok: true, message: `Skipped: Today is a holiday (${holiday.name})` });
         }
 
-        // Fetch Approved and Pending Leaves for today
+        // Ensure latest HumanSoft leaves are synced before generating daily leave summary
+        await triggerSmartSync().catch(() => {});
+
+        // Fetch Approved Leaves for today (synced from HumanSoft)
         const leaves = await prisma.leave_requests.findMany({
             where: {
-                status: {
-                    in: ["approved", "pending_supervisor", "pending_hr", "pending_management", "pending"]
-                },
+                status: "approved",
                 start_date: { lte: date },
                 end_date: { gte: date }
             },
