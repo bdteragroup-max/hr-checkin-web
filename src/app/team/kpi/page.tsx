@@ -30,6 +30,9 @@ interface Subordinate {
     position: string;
     department: string;
     is_on_trial: boolean;
+    is_primary_supervisor?: boolean;
+    primary_supervisor_id?: string | null;
+    primary_supervisor_name?: string | null;
     evaluations: any[];
     track_info: {
         probation: { next_round: number; due_date: string | null; unlock_date: string | null; is_unlocked: boolean };
@@ -331,7 +334,24 @@ export default function SupervisorKPIPage() {
                                                                 <span>Excel</span>
                                                             </a>
                                                         )}
-                                                        {!currentEval ? (
+                                                        {emp.is_primary_supervisor === false ? (
+                                                            !currentEval ? (
+                                                                <div className={styles.lockedHint}>
+                                                                    รอหัวหน้าหลักเริ่มเป้าหมาย
+                                                                </div>
+                                                            ) : (
+                                                                <>
+                                                                    {currentEval.status === "pending_supervisor" && (
+                                                                        <div className={styles.lockedHint}>
+                                                                            รอหัวหน้าหลักประเมิน
+                                                                        </div>
+                                                                    )}
+                                                                    <Link href={defineHref} className={styles.btnActionSecondary}>
+                                                                        <EyeIcon width={14} /> <span>ดูข้อมูล</span>
+                                                                    </Link>
+                                                                </>
+                                                            )
+                                                        ) : !currentEval ? (
                                                             !info.is_unlocked ? (
                                                                 <div className={styles.lockedHint}>
                                                                     เปิด {info.unlock_date ? new Date(info.unlock_date).toLocaleDateString("th-TH") : "-"}
@@ -386,7 +406,24 @@ export default function SupervisorKPIPage() {
                                                         <UserIcon width={24} />
                                                     </div>
                                                     <div style={{ flex: 1 }}>
-                                                        <div className={styles.empName}>{emp.name}</div>
+                                                        <div className={styles.empName} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                                            <span>{emp.name}</span>
+                                                            {emp.is_primary_supervisor === false && (
+                                                                <span
+                                                                    style={{
+                                                                        fontSize: 11,
+                                                                        fontWeight: 700,
+                                                                        padding: '2px 8px',
+                                                                        borderRadius: 999,
+                                                                        background: '#fef3c7',
+                                                                        color: '#b45309',
+                                                                        border: '1px solid #fcd34d'
+                                                                    }}
+                                                                >
+                                                                    ผู้ประเมินร่วม • หัวหน้าหลัก: {emp.primary_supervisor_name || emp.primary_supervisor_id || "-"}
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                         <div className={styles.empDetails}>
                                                             {emp.emp_id} · {emp.position} · {emp.department}
                                                             {emp.hire_date && <span style={{ marginLeft: 8, opacity: 0.7 }}>เริ่มงาน: {new Date(emp.hire_date).toLocaleDateString("th-TH")}</span>}

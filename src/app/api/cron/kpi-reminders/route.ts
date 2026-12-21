@@ -48,36 +48,25 @@ export async function GET(req: Request) {
             return NextResponse.json({ ok: true, message: "Skipped. Notifications only sent on the 20th." });
         }
 
-        // 2. Fetch all Regular Employees (not on trial) who are active
+        // 2. Fetch all Regular Employees (not on trial) who are active with a primary supervisor
         const employees = await prisma.employees.findMany({
             where: {
                 is_active: true,
                 is_on_trial: false,
-                OR: [
-                    { supervisor_id: { not: null } },
-                    { secondary_supervisor_id: { not: null } }
-                ]
+                supervisor_id: { not: null }
             },
             include: {
-                supervisor: { select: { emp_id: true, name: true, line_user_id: true } },
-                secondary_supervisor: { select: { emp_id: true, name: true, line_user_id: true } }
+                supervisor: { select: { emp_id: true, name: true, line_user_id: true } }
             }
         });
 
-        // 3. Group by Supervisor
+        // 3. Group strictly by Primary Supervisor (co-evaluators do not evaluate KPI on behalf of primary supervisor)
         const supervisorMap: Record<string, { info: any, subs: any[] }> = {};
 
         employees.forEach((emp: any) => {
-            // Primary Supervisor
             if (emp.supervisor?.line_user_id) {
                 const sid = emp.supervisor.emp_id;
                 if (!supervisorMap[sid]) supervisorMap[sid] = { info: emp.supervisor, subs: [] };
-                supervisorMap[sid].subs.push(emp);
-            }
-            // Secondary Supervisor (Optional: Decide if they should also get notified)
-            if (emp.secondary_supervisor?.line_user_id) {
-                const sid = emp.secondary_supervisor.emp_id;
-                if (!supervisorMap[sid]) supervisorMap[sid] = { info: emp.secondary_supervisor, subs: [] };
                 supervisorMap[sid].subs.push(emp);
             }
         });

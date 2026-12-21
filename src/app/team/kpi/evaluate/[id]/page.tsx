@@ -54,6 +54,7 @@ export default function KPISupervisorEvaluatePage() {
     const router = useRouter();
 
     const [evaluation, setEvaluation] = useState<any>(null);
+    const [forbiddenMsg, setForbiddenMsg] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [syncingHs, setSyncingHs] = useState(false);
     const [submitting, setSubmitting] = useState(false);
@@ -137,8 +138,14 @@ export default function KPISupervisorEvaluatePage() {
         fetch(`/api/team/kpi/evaluate?id=${id}`, { cache: "no-store" })
             .then(async r => {
                 const ct = r.headers.get("content-type") || "";
-                if (!r.ok || !ct.includes("application/json")) return null;
-                return r.json();
+                const json = ct.includes("application/json") ? await r.json() : null;
+                if (!r.ok) {
+                    if (r.status === 403 && json?.message) {
+                        setForbiddenMsg(json.message);
+                    }
+                    return null;
+                }
+                return json;
             })
             .then(async data => {
                 if (data?.ok && data.evaluation) {
@@ -334,7 +341,7 @@ export default function KPISupervisorEvaluatePage() {
                 router.push("/team/kpi?success=true");
             } else {
                 const data = await res.json();
-                alert(data.error || "เกิดข้อผิดพลาด");
+                alert(data.message || data.error || "เกิดข้อผิดพลาด");
             }
         } catch (e) {
             alert("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
@@ -348,7 +355,31 @@ export default function KPISupervisorEvaluatePage() {
         <div style={{ fontWeight: 700 }}>กำลังโหลด...</div>
     </div>;
 
-    if (!evaluation) return <div className={styles.loading}>ไม่พบข้อมูล</div>;
+    if (!evaluation) {
+        return (
+            <div className={styles.loading}>
+                <div style={{ maxWidth: 460, margin: "0 auto", textAlign: "center" }}>
+                    <div style={{ fontWeight: 700, color: forbiddenMsg ? "#b91c1c" : undefined, marginBottom: 12 }}>
+                        {forbiddenMsg || "ไม่พบข้อมูล"}
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => router.push("/team/kpi")}
+                        style={{
+                            padding: "8px 16px",
+                            borderRadius: 8,
+                            border: "1px solid #cbd5e1",
+                            background: "#fff",
+                            fontWeight: 600,
+                            cursor: "pointer"
+                        }}
+                    >
+                        กลับหน้าจัดการ KPI ทีม
+                    </button>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className={styles.wrapper}>

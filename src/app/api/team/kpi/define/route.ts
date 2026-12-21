@@ -21,6 +21,31 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "INVALID_DATA" }, { status: 400 });
         }
 
+        // Strict primary-supervisor enforcement: co-evaluators / secondary supervisors cannot define or edit KPI targets on behalf of the primary supervisor
+        const targetEmployee = await prisma.employees.findUnique({
+            where: { emp_id },
+            select: {
+                emp_id: true,
+                supervisor_id: true,
+                line_user_id: true,
+                supervisor: { select: { name: true } }
+            }
+        });
+
+        if (!targetEmployee) {
+            return NextResponse.json({ error: "EMPLOYEE_NOT_FOUND" }, { status: 404 });
+        }
+
+        if (targetEmployee.supervisor_id !== supervisorId) {
+            return NextResponse.json(
+                {
+                    error: "FORBIDDEN_CO_EVALUATOR",
+                    message: `เฉพาะหัวหน้างานหลัก (${targetEmployee.supervisor?.name || targetEmployee.supervisor_id || "-"}) เท่านั้นที่สามารถกำหนดและแก้ไข KPI ได้ ผู้ประเมินร่วมไม่สามารถดำเนินการแทนหัวหน้าได้`
+                },
+                { status: 403 }
+            );
+        }
+
         // Validate total weight (Part 1 KPI items should sum to 100)
         const kpiOnlyItems = items.filter((it: any) => !it.section || it.section === "KPI");
         const totalWeight = kpiOnlyItems.reduce((sum: number, item: any) => sum + Number(item.weight), 0);
@@ -79,6 +104,7 @@ export async function POST(req: Request) {
                 prisma.kpi_evaluations.update({
                     where: { id: existing.id },
                     data: {
+                        supervisor_id: supervisorId,
                         period_start: period_start ? new Date(period_start) : null,
                         period_end: period_end ? new Date(period_end) : null,
                         session_name: resolvedSessionName || existing.session_name,

@@ -25,6 +25,19 @@ interface PreviewItem {
     db_is_active?: boolean;
     is_status_changed_to_resigned?: boolean;
     resignation_date?: string | null;
+    is_on_trial?: boolean;
+    db_is_on_trial?: boolean;
+    probation_end_date?: string | null;
+    pass_probation_date?: string | null;
+    is_status_changed_to_passed_probation?: boolean;
+    is_status_changed_to_on_trial?: boolean;
+    is_probation_status_changed?: boolean;
+    hs_supervisor_id?: string | null;
+    hs_supervisor_name?: string | null;
+    db_supervisor_id?: string | null;
+    db_supervisor_name?: string | null;
+    is_missing_supervisor?: boolean;
+    is_supervisor_different?: boolean;
 }
 
 interface HumanSoftSyncModalProps {
@@ -47,8 +60,15 @@ export default function HumanSoftSyncModal({
     const [existingCount, setExistingCount] = useState(0);
     const [resignedCount, setResignedCount] = useState(0);
     const [newlyResignedCount, setNewlyResignedCount] = useState(0);
+    const [onTrialCount, setOnTrialCount] = useState(0);
+    const [newlyPassedProbationCount, setNewlyPassedProbationCount] = useState(0);
+    const [newlyOnTrialCount, setNewlyOnTrialCount] = useState(0);
+    const [probationChangedCount, setProbationChangedCount] = useState(0);
+    const [missingSupervisorCount, setMissingSupervisorCount] = useState(0);
+    const [diffSupervisorCount, setDiffSupervisorCount] = useState(0);
+    const [overwriteSupervisor, setOverwriteSupervisor] = useState(false);
     const [previewItems, setPreviewItems] = useState<PreviewItem[]>([]);
-    const [tabFilter, setTabFilter] = useState<"all" | "new" | "existing" | "resigned">("new");
+    const [tabFilter, setTabFilter] = useState<"all" | "new" | "probation" | "supervisor" | "existing" | "resigned">("new");
     const [searchQuery, setSearchQuery] = useState("");
     const [selectedEmpIds, setSelectedEmpIds] = useState<Set<string>>(new Set());
 
@@ -57,6 +77,9 @@ export default function HumanSoftSyncModal({
         createdCount: number;
         updatedCount: number;
         resignedUpdatedCount?: number;
+        probationUpdatedCount?: number;
+        passedProbationUpdatedCount?: number;
+        supervisorUpdatedCount?: number;
         skippedCount: number;
         errors?: string[];
     } | null>(null);
@@ -90,17 +113,41 @@ export default function HumanSoftSyncModal({
             setPreviewItems(items);
             const rCount = data.resignedCount ?? items.filter(p => !p.is_active).length;
             const nrCount = data.newlyResignedCount ?? items.filter(p => p.is_status_changed_to_resigned).length;
+            const otCount = data.onTrialCount ?? items.filter(p => p.is_active && p.is_on_trial).length;
+            const npCount = data.newlyPassedProbationCount ?? items.filter(p => p.is_status_changed_to_passed_probation).length;
+            const notCount = data.newlyOnTrialCount ?? items.filter(p => p.is_status_changed_to_on_trial).length;
+            const pcCount = data.probationChangedCount ?? items.filter(p => p.is_probation_status_changed).length;
+            const msCount = data.missingSupervisorCount ?? items.filter(p => p.is_missing_supervisor).length;
+            const dsCount = data.diffSupervisorCount ?? items.filter(p => p.is_supervisor_different).length;
+
             setResignedCount(rCount);
             setNewlyResignedCount(nrCount);
+            setOnTrialCount(otCount);
+            setNewlyPassedProbationCount(npCount);
+            setNewlyOnTrialCount(notCount);
+            setProbationChangedCount(pcCount);
+            setMissingSupervisorCount(msCount);
+            setDiffSupervisorCount(dsCount);
+            setOverwriteSupervisor(false);
 
-            // Pre-select: new employees + employees whose status changed to resigned in HumanSoft
+            // Pre-select: new employees + probation changes + missing supervisor + newly resigned
             const defaultIds = items
-                .filter(p => p.is_new || p.is_status_changed_to_resigned)
+                .filter(p => p.is_new || p.is_probation_status_changed || p.is_missing_supervisor || p.is_status_changed_to_resigned)
                 .map(p => p.emp_id);
 
             if (defaultIds.length > 0) {
                 setSelectedEmpIds(new Set(defaultIds));
-                setTabFilter((data.newCount || 0) > 0 ? "new" : "resigned");
+                if ((data.newCount || 0) > 0) {
+                    setTabFilter("new");
+                } else if (pcCount > 0 && msCount === 0) {
+                    setTabFilter("probation");
+                } else if (msCount > 0 && pcCount === 0) {
+                    setTabFilter("supervisor");
+                } else if (pcCount > 0 || msCount > 0) {
+                    setTabFilter("all");
+                } else {
+                    setTabFilter("resigned");
+                }
             } else {
                 setSelectedEmpIds(new Set(items.map(p => p.emp_id)));
                 setTabFilter("all");
@@ -123,7 +170,8 @@ export default function HumanSoftSyncModal({
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     dryRun: false,
-                    selectedEmpIds: Array.from(selectedEmpIds)
+                    selectedEmpIds: Array.from(selectedEmpIds),
+                    overwriteSupervisor
                 })
             });
 
@@ -137,6 +185,9 @@ export default function HumanSoftSyncModal({
                 createdCount: data.createdCount || 0,
                 updatedCount: data.updatedCount || 0,
                 resignedUpdatedCount: data.resignedUpdatedCount || 0,
+                probationUpdatedCount: data.probationUpdatedCount || 0,
+                passedProbationUpdatedCount: data.passedProbationUpdatedCount || 0,
+                supervisorUpdatedCount: data.supervisorUpdatedCount || 0,
                 skippedCount: data.skippedCount || 0,
                 errors: data.errors
             });
@@ -163,6 +214,25 @@ export default function HumanSoftSyncModal({
     function selectOnlyNew() {
         const newIds = previewItems.filter(i => i.is_new).map(i => i.emp_id);
         setSelectedEmpIds(new Set(newIds));
+        setTabFilter("new");
+    }
+
+    function selectOnlyPassedProbation() {
+        const ids = previewItems.filter(i => i.is_status_changed_to_passed_probation).map(i => i.emp_id);
+        setSelectedEmpIds(new Set(ids));
+        setTabFilter("probation");
+    }
+
+    function selectOnlyProbationChanges() {
+        const ids = previewItems.filter(i => i.is_probation_status_changed).map(i => i.emp_id);
+        setSelectedEmpIds(new Set(ids));
+        setTabFilter("probation");
+    }
+
+    function selectOnlyMissingSupervisor() {
+        const ids = previewItems.filter(i => i.is_missing_supervisor).map(i => i.emp_id);
+        setSelectedEmpIds(new Set(ids));
+        setTabFilter("supervisor");
     }
 
     function selectOnlyNewlyResigned() {
@@ -187,8 +257,18 @@ export default function HumanSoftSyncModal({
 
     if (!isOpen) return null;
 
+    const probationTabItemsCount = previewItems.filter(
+        item => item.is_probation_status_changed || (item.is_active && item.is_on_trial)
+    ).length;
+
+    const supervisorTabItemsCount = previewItems.filter(
+        item => item.is_missing_supervisor || (overwriteSupervisor && item.is_supervisor_different)
+    ).length;
+
     const filteredItems = previewItems.filter(item => {
         if (tabFilter === "new" && !item.is_new) return false;
+        if (tabFilter === "probation" && !(item.is_probation_status_changed || (item.is_active && item.is_on_trial))) return false;
+        if (tabFilter === "supervisor" && !(item.is_missing_supervisor || item.is_supervisor_different)) return false;
         if (tabFilter === "existing" && item.is_new) return false;
         if (tabFilter === "resigned" && item.is_active) return false;
         if (searchQuery.trim()) {
@@ -198,7 +278,8 @@ export default function HumanSoftSyncModal({
             const matchDept = item.department.toLowerCase().includes(q);
             const matchPos = item.position.toLowerCase().includes(q);
             const matchBranch = item.branch_name?.toLowerCase().includes(q);
-            if (!matchCode && !matchName && !matchDept && !matchPos && !matchBranch) return false;
+            const matchSup = item.hs_supervisor_name?.toLowerCase().includes(q) || item.hs_supervisor_id?.toLowerCase().includes(q);
+            if (!matchCode && !matchName && !matchDept && !matchPos && !matchBranch && !matchSup) return false;
         }
         return true;
     });
@@ -281,6 +362,19 @@ export default function HumanSoftSyncModal({
                                     <div className={styles.metricBoxTitle}>อัปเดตข้อมูลพนักงานเดิม</div>
                                     <div className={styles.metricBoxValue}>{syncResult.updatedCount} คน</div>
                                 </div>
+                                <div className={styles.metricBox} style={syncResult.supervisorUpdatedCount ? { background: "#eff6ff", borderColor: "#bfdbfe" } : undefined}>
+                                    <div className={styles.metricBoxTitle} style={syncResult.supervisorUpdatedCount ? { color: "#1d4ed8" } : undefined}>อัปเดตหัวหน้างาน</div>
+                                    <div className={styles.metricBoxValue} style={syncResult.supervisorUpdatedCount ? { color: "#2563eb" } : undefined}>{syncResult.supervisorUpdatedCount || 0} คน</div>
+                                </div>
+                                <div className={styles.metricBox} style={syncResult.probationUpdatedCount ? { background: "#f0fdf4", borderColor: "#bbf7d0" } : undefined}>
+                                    <div className={styles.metricBoxTitle} style={syncResult.probationUpdatedCount ? { color: "#15803d" } : undefined}>อัปเดตสถานะทดลองงาน / ผ่านโปร</div>
+                                    <div className={styles.metricBoxValue} style={syncResult.probationUpdatedCount ? { color: "#16a34a" } : undefined}>{syncResult.probationUpdatedCount || 0} คน</div>
+                                    {Boolean(syncResult.passedProbationUpdatedCount) && (
+                                        <div style={{ fontSize: 11, color: "#15803d", fontWeight: 600, marginTop: 2 }}>
+                                            (ผ่านทดลองงาน {syncResult.passedProbationUpdatedCount} คน)
+                                        </div>
+                                    )}
+                                </div>
                                 <div className={styles.metricBox} style={syncResult.resignedUpdatedCount ? { background: "#fef2f2", borderColor: "#fecaca" } : undefined}>
                                     <div className={styles.metricBoxTitle} style={syncResult.resignedUpdatedCount ? { color: "#b91c1c" } : undefined}>อัปเดตพ้นสภาพ / ลาออก</div>
                                     <div className={styles.metricBoxValue} style={syncResult.resignedUpdatedCount ? { color: "#dc2626" } : undefined}>{syncResult.resignedUpdatedCount || 0} คน</div>
@@ -313,6 +407,39 @@ export default function HumanSoftSyncModal({
                                 <div className={`${styles.statCard} ${newCount > 0 ? styles.statCardHighlight : ""}`}>
                                     <span className={styles.statLabel}>พนักงานใหม่ที่ตรวจพบ</span>
                                     <span className={styles.statValue}>+{newCount} คน</span>
+                                </div>
+                                <div
+                                    className={styles.statCard}
+                                    style={{
+                                        background: probationChangedCount > 0 ? "#f0fdf4" : (onTrialCount > 0 ? "#fffbeb" : undefined),
+                                        borderColor: probationChangedCount > 0 ? "#bbf7d0" : (onTrialCount > 0 ? "#fde68a" : undefined),
+                                        cursor: "pointer"
+                                    }}
+                                    onClick={() => setTabFilter("probation")}
+                                    title="คลิกเพื่อดูสถานะทดลองงานและพนักงานที่ผ่านทดลองงานแล้วใน HumanSoft"
+                                >
+                                    <span
+                                        className={styles.statLabel}
+                                        style={{ color: probationChangedCount > 0 ? "#15803d" : (onTrialCount > 0 ? "#b45309" : undefined) }}
+                                    >
+                                        ทดลองงาน (ใน HS)
+                                    </span>
+                                    <span
+                                        className={styles.statValue}
+                                        style={{ color: probationChangedCount > 0 ? "#16a34a" : (onTrialCount > 0 ? "#d97706" : undefined) }}
+                                    >
+                                        {onTrialCount} คน
+                                    </span>
+                                    {newlyPassedProbationCount > 0 && (
+                                        <span style={{ fontSize: 11, fontWeight: 700, color: "#15803d", marginTop: 2 }}>
+                                            ✓ ผ่านโปรใหม่ รอซิงค์ {newlyPassedProbationCount} คน
+                                        </span>
+                                    )}
+                                    {newlyOnTrialCount > 0 && (
+                                        <span style={{ fontSize: 11, fontWeight: 700, color: "#b45309", marginTop: 2 }}>
+                                            รอซิงค์ทดลองงาน {newlyOnTrialCount} คน
+                                        </span>
+                                    )}
                                 </div>
                                 <div className={styles.statCard}>
                                     <span className={styles.statLabel}>มีในระบบแล้ว</span>
@@ -352,6 +479,36 @@ export default function HumanSoftSyncModal({
                                     >
                                         พนักงานใหม่ ({newCount})
                                     </button>
+                                    <button
+                                        type="button"
+                                        className={`${styles.tabBtn} ${tabFilter === "probation" ? styles.tabBtnActive : ""}`}
+                                        onClick={() => setTabFilter("probation")}
+                                        style={
+                                            tabFilter === "probation"
+                                                ? { background: "#16a34a" }
+                                                : probationChangedCount > 0
+                                                    ? { color: "#15803d", fontWeight: 700 }
+                                                    : undefined
+                                        }
+                                    >
+                                        ทดลองงาน / ผ่านโปร ({probationTabItemsCount}{probationChangedCount > 0 ? ` • อัปเดตใหม่ ${probationChangedCount}` : ""})
+                                    </button>
+                                    {(missingSupervisorCount > 0 || diffSupervisorCount > 0) && (
+                                        <button
+                                            type="button"
+                                            className={`${styles.tabBtn} ${tabFilter === "supervisor" ? styles.tabBtnActive : ""}`}
+                                            onClick={() => setTabFilter("supervisor")}
+                                            style={
+                                                tabFilter === "supervisor"
+                                                    ? { background: "#2563eb" }
+                                                    : missingSupervisorCount > 0
+                                                        ? { color: "#1d4ed8", fontWeight: 700 }
+                                                        : undefined
+                                            }
+                                        >
+                                            หัวหน้างาน ({supervisorTabItemsCount > 0 ? supervisorTabItemsCount : diffSupervisorCount}{missingSupervisorCount > 0 ? ` • ยังไม่มีหัวหน้า ${missingSupervisorCount}` : ""})
+                                        </button>
+                                    )}
                                     <button
                                         type="button"
                                         className={`${styles.tabBtn} ${tabFilter === "resigned" ? styles.tabBtnActive : ""}`}
@@ -406,6 +563,39 @@ export default function HumanSoftSyncModal({
                                             + เลือกเฉพาะคนใหม่ ({newCount})
                                         </button>
                                     )}
+                                    {newlyPassedProbationCount > 0 && (
+                                        <button
+                                            type="button"
+                                            className={styles.quickBtn}
+                                            onClick={selectOnlyPassedProbation}
+                                            style={{ background: "#16a34a", borderColor: "#15803d", color: "#ffffff", fontWeight: 700 }}
+                                            title="เลือกเฉพาะพนักงานที่ผ่านทดลองงานแล้วใน HumanSoft แต่ในเว็บยังเป็นสถานะทดลองงาน"
+                                        >
+                                            ✓ เลือกคนผ่านทดลองงานใหม่ ({newlyPassedProbationCount})
+                                        </button>
+                                    )}
+                                    {probationChangedCount > newlyPassedProbationCount && (
+                                        <button
+                                            type="button"
+                                            className={styles.quickBtn}
+                                            onClick={selectOnlyProbationChanges}
+                                            style={{ background: "#fffbeb", borderColor: "#fcd34d", color: "#b45309", fontWeight: 700 }}
+                                            title="เลือกพนักงานที่มีการเปลี่ยนแปลงสถานะทดลองงานทั้งหมด"
+                                        >
+                                            เลือกอัปเดตสถานะทดลองงาน ({probationChangedCount})
+                                        </button>
+                                    )}
+                                    {missingSupervisorCount > 0 && (
+                                        <button
+                                            type="button"
+                                            className={styles.quickBtn}
+                                            onClick={selectOnlyMissingSupervisor}
+                                            style={{ background: "#2563eb", borderColor: "#1d4ed8", color: "#ffffff", fontWeight: 700 }}
+                                            title="เลือกเฉพาะพนักงานที่ในเว็บยังไม่มีหัวหน้างาน แต่ใน HumanSoft ตั้งผู้อนุมัติลำดับ 1 ไว้แล้ว"
+                                        >
+                                            + เลือกคนที่ยังไม่มีหัวหน้า ({missingSupervisorCount})
+                                        </button>
+                                    )}
                                     {newlyResignedCount > 0 && (
                                         <button
                                             type="button"
@@ -457,6 +647,37 @@ export default function HumanSoftSyncModal({
                                 </div>
                             </div>
 
+                            {diffSupervisorCount > 0 && (
+                                <label
+                                    style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: 8,
+                                        fontSize: 12.5,
+                                        color: "#334155",
+                                        background: overwriteSupervisor ? "#eff6ff" : "#f8fafc",
+                                        border: `1px solid ${overwriteSupervisor ? "#93c5fd" : "#e2e8f0"}`,
+                                        borderRadius: 8,
+                                        padding: "7px 12px",
+                                        cursor: "pointer",
+                                        userSelect: "none"
+                                    }}
+                                >
+                                    <input
+                                        type="checkbox"
+                                        className={styles.checkbox}
+                                        checked={overwriteSupervisor}
+                                        onChange={(e) => setOverwriteSupervisor(e.target.checked)}
+                                    />
+                                    <span>
+                                        <b>เขียนทับหัวหน้างานเดิมในเว็บให้ตรงกับผู้อนุมัติลำดับ 1 ใน HumanSoft</b>{" "}
+                                        <span style={{ color: "#64748b" }}>
+                                            (ค่าเริ่มต้นจะดึงหัวหน้าให้เฉพาะพนักงานใหม่ หรือคนที่ยังไม่มีหัวหน้างาน / หัวหน้าเดิมลาออกแล้ว — มีคนที่ตั้งไว้ต่างกัน {diffSupervisorCount} คน)
+                                        </span>
+                                    </span>
+                                </label>
+                            )}
+
                             {/* Preview Table */}
                             <div className={styles.tableContainer}>
                                 <table className={styles.table}>
@@ -475,18 +696,19 @@ export default function HumanSoftSyncModal({
                                                 />
                                             </th>
                                             <th style={{ width: 92 }}>รหัส</th>
-                                            <th style={{ minWidth: 185 }}>ชื่อ-นามสกุล</th>
-                                            <th style={{ minWidth: 135 }}>แผนก</th>
-                                            <th style={{ minWidth: 165 }}>ตำแหน่ง</th>
-                                            <th style={{ width: 135 }}>สาขา</th>
-                                            <th style={{ minWidth: 155 }}>สังกัด</th>
+                                            <th style={{ minWidth: 180 }}>ชื่อ-นามสกุล</th>
+                                            <th style={{ minWidth: 130 }}>แผนก</th>
+                                            <th style={{ minWidth: 155 }}>ตำแหน่ง</th>
+                                            <th style={{ minWidth: 165 }}>หัวหน้างาน (HS)</th>
+                                            <th style={{ width: 130 }}>สาขา</th>
+                                            <th style={{ minWidth: 145 }}>สังกัด</th>
                                             <th style={{ minWidth: 220 }}>สถานะ</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         {filteredItems.length === 0 ? (
                                             <tr>
-                                                <td colSpan={8} style={{ textAlign: "center", padding: 32, color: "#94a3b8" }}>
+                                                <td colSpan={9} style={{ textAlign: "center", padding: 32, color: "#94a3b8" }}>
                                                     ไม่มีรายการในหมวดหมู่นี้
                                                 </td>
                                             </tr>
@@ -512,6 +734,50 @@ export default function HumanSoftSyncModal({
                                                         <td style={{ fontWeight: 600, color: "#0f172a" }}>{item.name}</td>
                                                         <td>{item.department}</td>
                                                         <td>{item.position}</td>
+                                                        <td>
+                                                            {item.hs_supervisor_id ? (
+                                                                <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                                                                    <span style={{ fontSize: 12.5, fontWeight: 600, color: "#0f172a" }}>
+                                                                        {item.hs_supervisor_name || item.hs_supervisor_id}
+                                                                    </span>
+                                                                    {item.is_missing_supervisor ? (
+                                                                        <span style={{
+                                                                            fontSize: 10.5,
+                                                                            fontWeight: 700,
+                                                                            color: "#1d4ed8",
+                                                                            background: "#dbeafe",
+                                                                            border: "1px solid #93c5fd",
+                                                                            borderRadius: 4,
+                                                                            padding: "1px 6px",
+                                                                            width: "fit-content"
+                                                                        }}>
+                                                                            + ดึงหัวหน้าใหม่ ({item.hs_supervisor_id})
+                                                                        </span>
+                                                                    ) : item.is_supervisor_different ? (
+                                                                        <span style={{
+                                                                            fontSize: 10.5,
+                                                                            fontWeight: 600,
+                                                                            color: overwriteSupervisor ? "#1d4ed8" : "#64748b",
+                                                                            background: overwriteSupervisor ? "#eff6ff" : "#f1f5f9",
+                                                                            border: `1px solid ${overwriteSupervisor ? "#bfdbfe" : "#e2e8f0"}`,
+                                                                            borderRadius: 4,
+                                                                            padding: "1px 6px",
+                                                                            width: "fit-content"
+                                                                        }}>
+                                                                            {overwriteSupervisor
+                                                                                ? `จะเปลี่ยนจาก ${item.db_supervisor_id} → ${item.hs_supervisor_id}`
+                                                                                : `ในเว็บใช้ ${item.db_supervisor_id}`}
+                                                                        </span>
+                                                                    ) : (
+                                                                        <span style={{ fontSize: 11, color: "#64748b" }}>
+                                                                            {item.hs_supervisor_id}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            ) : (
+                                                                <span style={{ color: "#94a3b8", fontSize: 12 }}>—</span>
+                                                            )}
+                                                        </td>
                                                         <td style={{ whiteSpace: "nowrap" }}>
                                                             <span style={{
                                                                 fontSize: 12,
@@ -541,6 +807,81 @@ export default function HumanSoftSyncModal({
                                                                 ) : (
                                                                     <span className={styles.badgeExisting}>
                                                                         มีในระบบแล้ว
+                                                                    </span>
+                                                                )}
+                                                                {item.is_active && item.is_status_changed_to_passed_probation && (
+                                                                    <span
+                                                                        style={{
+                                                                            display: "inline-flex",
+                                                                            alignItems: "center",
+                                                                            padding: "3px 9px",
+                                                                            borderRadius: 999,
+                                                                            fontSize: 11,
+                                                                            fontWeight: 700,
+                                                                            background: "#dcfce7",
+                                                                            color: "#15803d",
+                                                                            border: "1px solid #86efac",
+                                                                            whiteSpace: "nowrap"
+                                                                        }}
+                                                                    >
+                                                                        ✓ ผ่านทดลองงานแล้ว • รอซิงค์
+                                                                        {item.pass_probation_date ? ` (บรรจุ ${item.pass_probation_date})` : ""}
+                                                                    </span>
+                                                                )}
+                                                                {item.is_active && item.is_status_changed_to_on_trial && (
+                                                                    <span
+                                                                        style={{
+                                                                            display: "inline-flex",
+                                                                            alignItems: "center",
+                                                                            padding: "3px 9px",
+                                                                            borderRadius: 999,
+                                                                            fontSize: 11,
+                                                                            fontWeight: 700,
+                                                                            background: "#fef3c7",
+                                                                            color: "#b45309",
+                                                                            border: "1px solid #fcd34d",
+                                                                            whiteSpace: "nowrap"
+                                                                        }}
+                                                                    >
+                                                                        ⏳ ทดลองงาน • รอซิงค์
+                                                                        {item.probation_end_date ? ` (ครบ ${item.probation_end_date})` : ""}
+                                                                    </span>
+                                                                )}
+                                                                {item.is_active && !item.is_probation_status_changed && item.is_on_trial && (
+                                                                    <span
+                                                                        style={{
+                                                                            display: "inline-flex",
+                                                                            alignItems: "center",
+                                                                            padding: "3px 9px",
+                                                                            borderRadius: 999,
+                                                                            fontSize: 11,
+                                                                            fontWeight: 600,
+                                                                            background: "#fffbeb",
+                                                                            color: "#d97706",
+                                                                            border: "1px solid #fde68a",
+                                                                            whiteSpace: "nowrap"
+                                                                        }}
+                                                                    >
+                                                                        ทดลองงาน
+                                                                        {item.probation_end_date ? ` (ครบ ${item.probation_end_date})` : ""}
+                                                                    </span>
+                                                                )}
+                                                                {item.is_active && !item.is_probation_status_changed && !item.is_on_trial && item.pass_probation_date && (
+                                                                    <span
+                                                                        style={{
+                                                                            display: "inline-flex",
+                                                                            alignItems: "center",
+                                                                            padding: "3px 9px",
+                                                                            borderRadius: 999,
+                                                                            fontSize: 11,
+                                                                            fontWeight: 600,
+                                                                            background: "#f0fdf4",
+                                                                            color: "#166534",
+                                                                            border: "1px solid #bbf7d0",
+                                                                            whiteSpace: "nowrap"
+                                                                        }}
+                                                                    >
+                                                                        ผ่านทดลองงานแล้ว
                                                                     </span>
                                                                 )}
                                                                 {!item.is_active && (
@@ -589,7 +930,7 @@ export default function HumanSoftSyncModal({
                             ? "กำลังดำเนินการซิงค์ข้อมูล กรุณารอสักครู่..."
                             : syncResult
                                 ? "ข้อมูลพนักงานในระบบได้รับการอัปเดตแล้ว"
-                                : "* ระบบจะแมป แผนก, ตำแหน่ง และบริษัท (TG, TE, TP) ให้อัตโนมัติ"}
+                                : "* ระบบจะแมป แผนก, ตำแหน่ง, หัวหน้างาน, สาขา, บริษัท (TG, TE, TP) และสถานะทดลองงาน/ผ่านโปร ให้อัตโนมัติ"}
                     </div>
                     <div style={{ display: "flex", gap: 10 }}>
                         <button

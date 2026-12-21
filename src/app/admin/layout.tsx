@@ -33,9 +33,10 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
     const searchParams = useSearchParams();
     const [admin, setAdmin] = useState<any>(null);
     const [hasAdminToken, setHasAdminToken] = useState<boolean>(false);
-    const [loading, setLoading] = useState(true);
+    const [authChecked, setAuthChecked] = useState<boolean>(false);
     const [isEmployeesExpanded, setIsEmployeesExpanded] = useState(false);
     const isLoginPage = pathname === "/admin/login";
+    const loading = !isLoginPage && !authChecked;
 
     function redirectToAdminLogin() {
         if (typeof window === "undefined" || isLoginPage) return;
@@ -49,12 +50,14 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
 
     useEffect(() => {
         if (isLoginPage) {
-            setLoading(false);
+            setAuthChecked(false);
+            setAdmin(null);
+            setHasAdminToken(false);
             return;
         }
 
         let cancelled = false;
-        setLoading(true);
+        setAuthChecked(false);
         fetch("/api/admin/me", { cache: "no-store" })
             .then(res => {
                 if (!res.ok) throw new Error("API_ERROR_" + res.status);
@@ -81,7 +84,7 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
                 }
             })
             .finally(() => {
-                if (!cancelled) setLoading(false);
+                if (!cancelled) setAuthChecked(true);
             });
 
         return () => {

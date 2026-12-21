@@ -51,7 +51,8 @@ export default function LoginPage() {
                     !rawNext.startsWith("/admin/login")
                         ? rawNext
                         : "/admin";
-                router.push(safeNext);
+                window.location.assign(safeNext);
+                return;
             } else if (data?.error === "TOO_MANY_ATTEMPTS" || data?.error === "RATE_LIMITED") {
                 setError(data.message || "ทำรายการผิดพลาดเกินกำหนด กรุณารอสักครู่แล้วลองใหม่");
             } else if (data?.error === "BOT_DETECTED" || data?.error === "BOT_ACCESS_DENIED") {

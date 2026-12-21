@@ -46,23 +46,22 @@ export async function GET() {
             if (!hasThisMonth) startAlert = 1;
         }
 
-        // 2. Supervisor Alerts: Evaluations waiting for my approval (pending_supervisor)
+        // 2. Supervisor Alerts: Evaluations waiting for my approval (ONLY primary supervisor, never co-evaluators)
         let teamKpiAlerts = await (prisma as any).kpi_evaluations.count({
             where: {
-                supervisor_id: myId,
-                status: "pending_supervisor"
+                status: "pending_supervisor",
+                employee: {
+                    supervisor_id: myId
+                }
             }
         });
 
-        // 2.1 NEW: If after 20th, notify supervisor of regular employees who haven't had a monthly KPI started yet
+        // 2.1 NEW: If after 20th, notify ONLY primary supervisor of regular employees who haven't had a monthly KPI started yet
         if (now.getDate() >= 20) {
-            // Find all regular subordinates
+            // Find all direct regular subordinates
             const subordinates = await (prisma as any).employees.findMany({
                 where: {
-                    OR: [
-                        { supervisor_id: myId },
-                        { secondary_supervisor_id: myId }
-                    ],
+                    supervisor_id: myId,
                     is_active: true,
                     is_on_trial: false
                 },

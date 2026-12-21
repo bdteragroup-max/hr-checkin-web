@@ -46,6 +46,8 @@ export async function GET() {
                 nickname: true,
                 hire_date: true,
                 is_on_trial: true,
+                supervisor_id: true,
+                supervisor: { select: { emp_id: true, name: true } },
                 job_positions: { select: { title: true } },
                 departments: { select: { name: true } },
                 kpiList: {
@@ -100,11 +102,16 @@ export async function GET() {
             const annualEvals = evals.filter((ev: any) => ev.category === "ANNUAL");
             let annualIsUnlocked = true; // Annual / Year-End is open
 
+            const isPrimarySupervisor = emp.supervisor_id === supervisorId;
+
             return {
                 emp_id: emp.emp_id,
                 name: emp.nickname ? `${emp.name} (${emp.nickname})` : emp.name,
                 hire_date: emp.hire_date,
                 is_on_trial: emp.is_on_trial,
+                is_primary_supervisor: isPrimarySupervisor,
+                primary_supervisor_id: emp.supervisor_id || null,
+                primary_supervisor_name: emp.supervisor?.name || null,
                 position: emp.job_positions?.title || "Staff",
                 department: emp.departments?.name || "N/A",
                 evaluations: evals,
@@ -115,6 +122,14 @@ export async function GET() {
                     annual: { is_unlocked: annualIsUnlocked }
                 }
             };
+        });
+
+        // Sort direct subordinates (primary supervisor) first, co-evaluated employees after
+        results.sort((a: any, b: any) => {
+            if (a.is_primary_supervisor !== b.is_primary_supervisor) {
+                return a.is_primary_supervisor ? -1 : 1;
+            }
+            return String(a.emp_id).localeCompare(String(b.emp_id));
         });
 
         return NextResponse.json({ ok: true, list: results });

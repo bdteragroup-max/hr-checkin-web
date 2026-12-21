@@ -31,21 +31,26 @@ export async function GET(req: Request) {
                     include: {
                         job_positions: { select: { title: true } },
                         departments: { select: { name: true } },
+                        supervisor: { select: { emp_id: true, name: true } },
                         _count: { select: { subordinates: true } }
                     }
                 }
             }
         });
 
-        // Check if user is registered in employee_co_evaluators
-        const isCoEvalGet = evaluation?.employee?.emp_id ? (await prisma.$queryRawUnsafe(
-            `SELECT 1 FROM employee_co_evaluators WHERE employee_id = $1 AND evaluator_id = $2 LIMIT 1;`,
-            evaluation.employee.emp_id,
-            supervisorId
-        ).catch(() => []) as any[]).length > 0 : false;
-
-        if (!evaluation || (evaluation.supervisor_id !== supervisorId && evaluation.employee?.secondary_supervisor_id !== supervisorId && !isCoEvalGet)) {
+        if (!evaluation) {
             return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+        }
+
+        const primarySupervisorId = evaluation.employee?.supervisor_id || evaluation.supervisor_id;
+        if (primarySupervisorId !== supervisorId) {
+            return NextResponse.json(
+                {
+                    error: "FORBIDDEN_CO_EVALUATOR",
+                    message: `เฉพาะหัวหน้างานหลัก (${evaluation.employee?.supervisor?.name || primarySupervisorId || "-"}) เท่านั้นที่สามารถประเมิน KPI ได้ ผู้ประเมินร่วมไม่สามารถประเมินแทนหัวหน้าได้`
+                },
+                { status: 403 }
+            );
         }
 
         return NextResponse.json({ ok: true, evaluation });
@@ -72,18 +77,28 @@ export async function POST(req: Request) {
 
         const evaluation = await prisma.kpi_evaluations.findUnique({
             where: { id: evaluation_id },
-            include: { employee: true }
+            include: {
+                employee: {
+                    include: {
+                        supervisor: { select: { emp_id: true, name: true } }
+                    }
+                }
+            }
         });
 
-        // Check if user is registered in employee_co_evaluators
-        const isCoEvalPost = evaluation?.employee?.emp_id ? (await prisma.$queryRawUnsafe(
-            `SELECT 1 FROM employee_co_evaluators WHERE employee_id = $1 AND evaluator_id = $2 LIMIT 1;`,
-            evaluation.employee.emp_id,
-            supervisorId
-        ).catch(() => []) as any[]).length > 0 : false;
-
-        if (!evaluation || (evaluation.supervisor_id !== supervisorId && evaluation.employee?.secondary_supervisor_id !== supervisorId && !isCoEvalPost)) {
+        if (!evaluation) {
             return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+        }
+
+        const primarySupervisorId = evaluation.employee?.supervisor_id || evaluation.supervisor_id;
+        if (primarySupervisorId !== supervisorId) {
+            return NextResponse.json(
+                {
+                    error: "FORBIDDEN_CO_EVALUATOR",
+                    message: `เฉพาะหัวหน้างานหลัก (${evaluation.employee?.supervisor?.name || primarySupervisorId || "-"}) เท่านั้นที่สามารถประเมิน KPI ได้ ผู้ประเมินร่วมไม่สามารถประเมินแทนหัวหน้าได้`
+                },
+                { status: 403 }
+            );
         }
 
         if (evaluation.status !== "pending_supervisor") {
@@ -183,6 +198,7 @@ export async function POST(req: Request) {
             await tx.kpi_evaluations.update({
                 where: { id: evaluation_id },
                 data: {
+                    supervisor_id: supervisorId,
                     status: "PENDING_APPROVAL",
                     supervisor_comment: supervisor_comment,
                     total_supervisor_score: totalScore,

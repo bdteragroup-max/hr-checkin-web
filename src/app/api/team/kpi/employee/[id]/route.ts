@@ -40,6 +40,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
                 branch_id: true,
                 is_on_trial: true,
                 hire_date: true,
+                supervisor_id: true,
+                supervisor: { select: { emp_id: true, name: true } },
                 job_positions: { select: { title: true } },
                 departments: { select: { name: true } },
                 _count: { select: { subordinates: true } },
@@ -66,6 +68,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         // Map kpiList to kpi_evaluations for frontend compatibility
         const employee = {
             ...employeeResult,
+            is_primary_supervisor: employeeResult.supervisor_id === supervisorId,
+            primary_supervisor_name: employeeResult.supervisor?.name || null,
             kpi_evaluations: employeeResult.kpiList
         };
         delete (employee as any).kpiList;

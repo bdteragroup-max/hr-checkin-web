@@ -1,5 +1,6 @@
 import { prisma } from "./prisma";
 import { getAllApiKeys, getApiKey, humansoftFetch } from "./humansoft";
+import { getTodayBangkokISO } from "../utils/time";
 
 function getBaseUrl(): string {
     return process.env.HUMANSOFT_BASE_URL || "https://openapi.humansoft.co.th";
@@ -12,6 +13,20 @@ export interface HumanSoftEmployeeItem {
     employee_title_name?: string;
     employee_nickname?: string;
     effective_dt?: string;
+    begin_dt?: string | null;
+    trial_range?: string | number | null;
+    employee_type_code?: string;
+    employee_type_group_code?: string;
+    employee_type_name?: string;
+    employee_type_group_name?: string;
+    auth_first_code?: string | null;
+    auth_first_name?: string | null;
+    auth_first_last_name?: string | null;
+    auth_first_nickname?: string | null;
+    auth_second_code?: string | null;
+    auth_second_name?: string | null;
+    auth_second_last_name?: string | null;
+    auth_second_nickname?: string | null;
     birth_dt?: string;
     mobilephone?: string;
     emailaddress?: string;
@@ -68,6 +83,205 @@ export function extractHumanSoftResignDate(raw: HumanSoftEmployeeItem): Date | n
         if (!isNaN(parsed)) return new Date(parsed);
     }
     return null;
+}
+
+function parseYmdToUtcDate(rawVal: unknown): { date: Date; ymd: string } | null {
+    if (!rawVal || typeof rawVal !== "string") return null;
+    const trimmed = rawVal.trim();
+    if (!trimmed || trimmed.startsWith("0000")) return null;
+    const ymdPart = trimmed.split("T")[0].split(" ")[0];
+    if (/^\d{4}-\d{2}-\d{2}$/.test(ymdPart)) {
+        const dt = new Date(`${ymdPart}T00:00:00.000Z`);
+        if (!isNaN(dt.getTime())) return { date: dt, ymd: ymdPart };
+    }
+    const parsed = Date.parse(trimmed);
+    if (!isNaN(parsed)) {
+        const dt = new Date(parsed);
+        const ymd = dt.toISOString().split("T")[0];
+        return { date: new Date(`${ymd}T00:00:00.000Z`), ymd };
+    }
+    return null;
+}
+
+export function isHumanSoftDailyOrIntern(raw: HumanSoftEmployeeItem, empIdParam?: string): boolean {
+    const code = (empIdParam || raw.employee_code || "").trim().toUpperCase();
+    if (code.startsWith("TGIT") || code.startsWith("TEIT") || code.startsWith("TPIT")) {
+        return true;
+    }
+    const typeCode = String(raw.employee_type_code || "").trim();
+    if (typeCode === "02") return true;
+
+    const groupCode = String(raw.employee_type_group_code || "").trim().toUpperCase();
+    if (groupCode === "ET0004") return true;
+
+    const typeName = `${raw.employee_type_name || ""} ${raw.employee_type_group_name || ""}`;
+    if (typeName.includes("รายวัน")) return true;
+
+    const posName = String(raw.position_name || "");
+    if (posName.includes("ฝึกงาน")) return true;
+
+    return false;
+}
+
+/**
+ * Extracts probation (`is_on_trial`, `probation_end_date`) and permanent (`begin_dt`) status from HumanSoft.
+ * In HumanSoft:
+ * - `effective_dt` = hire date (วันเริ่มงาน)
+ * - `begin_dt` = permanent / passed-probation date (วันบรรจุ / วันผ่านทดลองงาน); null while still on probation
+ * - `trial_range` = probation duration in days (e.g. "90" or "119")
+ */
+export function extractHumanSoftProbationInfo(
+    raw: HumanSoftEmployeeItem,
+    existing?: {
+        is_on_trial?: boolean | null;
+        probation_end_date?: Date | null;
+        hire_date?: Date | null;
+    } | null
+): {
+    isOnTrial: boolean;
+    probationEndDate: Date | null;
+    passProbationDate: Date | null;
+    trialRangeDays: number | null;
+} {
+    const empId = String(raw.employee_code || "").trim().toUpperCase();
+    const todayYmd = getTodayBangkokISO();
+
+    const parsedBegin = parseYmdToUtcDate(
+        raw.begin_dt ?? raw.pass_probation_dt ?? raw.permanent_dt ?? raw.probation_pass_dt
+    );
+    const parsedHire = parseYmdToUtcDate(raw.effective_dt);
+    const effectiveHireDate = parsedHire?.date || existing?.hire_date || null;
+
+    const rawTrialNum =
+        raw.trial_range != null && String(raw.trial_range).trim() !== ""
+            ? Number(raw.trial_range)
+            : NaN;
+    const trialRangeDays = !isNaN(rawTrialNum) ? rawTrialNum : 119;
+
+    // 1. Resigned employees are never on trial
+    if (isHumanSoftResigned(raw)) {
+        return {
+            isOnTrial: false,
+            probationEndDate: null,
+            passProbationDate: parsedBegin?.date || null,
+            trialRangeDays,
+        };
+    }
+
+    // 2. HumanSoft has `begin_dt` (permanent / passed-probation date) set
+    if (parsedBegin) {
+        if (parsedBegin.ymd <= todayYmd) {
+            // Employee has officially passed probation in HumanSoft
+            return {
+                isOnTrial: false,
+                probationEndDate: null,
+                passProbationDate: parsedBegin.date,
+                trialRangeDays,
+            };
+        }
+        // Future permanent date scheduled -> still on probation until then
+        const due =
+            existing?.is_on_trial && existing?.probation_end_date
+                ? existing.probation_end_date
+                : parsedBegin.date;
+        return {
+            isOnTrial: true,
+            probationEndDate: due,
+            passProbationDate: null,
+            trialRangeDays,
+        };
+    }
+
+    // 3. `begin_dt` is null/empty -> check if daily worker / intern (no monthly probation)
+    if (isHumanSoftDailyOrIntern(raw, empId)) {
+        return {
+            isOnTrial: false,
+            probationEndDate: null,
+            passProbationDate: null,
+            trialRangeDays: null,
+        };
+    }
+
+    if (trialRangeDays <= 0) {
+        return {
+            isOnTrial: false,
+            probationEndDate: null,
+            passProbationDate: null,
+            trialRangeDays: 0,
+        };
+    }
+
+    // Safety guard: if an older employee hired > 365 days ago already had `is_on_trial: false` in DB
+    // and `begin_dt` was merely left blank in HumanSoft, do not flip them back to trial.
+    if (existing && existing.is_on_trial === false && effectiveHireDate) {
+        const todayUtc = new Date(`${todayYmd}T00:00:00.000Z`);
+        const daysSinceHire = Math.floor(
+            (todayUtc.getTime() - effectiveHireDate.getTime()) / 86400000
+        );
+        if (daysSinceHire > 365) {
+            return {
+                isOnTrial: false,
+                probationEndDate: null,
+                passProbationDate: null,
+                trialRangeDays,
+            };
+        }
+    }
+
+    // Active monthly employee with no `begin_dt` yet -> currently on probation
+    let probationEndDate: Date | null = null;
+    if (existing?.is_on_trial && existing?.probation_end_date) {
+        probationEndDate = existing.probation_end_date;
+    } else if (effectiveHireDate) {
+        probationEndDate = new Date(effectiveHireDate.getTime() + trialRangeDays * 86400000);
+    }
+
+    return {
+        isOnTrial: true,
+        probationEndDate,
+        passProbationDate: null,
+        trialRangeDays,
+    };
+}
+
+/**
+ * Company-wide GM / HR Admin leave-approver fallback codes in HumanSoft (`auth_second_code` / `auth_third_code`).
+ * When `auth_second_code` is NOT one of these universal HR/GM codes, it represents a real 2nd-level department supervisor.
+ */
+const HR_GM_LEAVE_APPROVER_FALLBACKS = new Set(["TG00002", "TE00002", "TP00002", "TE67005"]);
+
+export function extractHumanSoftSupervisorInfo(raw: HumanSoftEmployeeItem, empIdParam?: string): {
+    hsSupervisorId: string | null;
+    hsSupervisorName: string | null;
+    hsSecondarySupervisorId: string | null;
+} {
+    const selfId = (empIdParam || raw.employee_code || "").trim().toUpperCase();
+    const rawSup1 = raw.auth_first_code ? String(raw.auth_first_code).trim().toUpperCase() : "";
+    const hsSupervisorId = rawSup1 && rawSup1 !== selfId ? rawSup1 : null;
+
+    const sup1FullName = [raw.auth_first_name, raw.auth_first_last_name]
+        .map((s) => (s ? String(s).trim() : ""))
+        .filter(Boolean)
+        .join(" ");
+    const sup1Nick = raw.auth_first_nickname ? String(raw.auth_first_nickname).trim() : "";
+    const hsSupervisorName = hsSupervisorId
+        ? [sup1FullName, sup1Nick && sup1Nick !== "-" ? `(${sup1Nick})` : ""].filter(Boolean).join(" ") || hsSupervisorId
+        : null;
+
+    const rawSup2 = raw.auth_second_code ? String(raw.auth_second_code).trim().toUpperCase() : "";
+    const hsSecondarySupervisorId =
+        rawSup2 &&
+        rawSup2 !== selfId &&
+        rawSup2 !== hsSupervisorId &&
+        !HR_GM_LEAVE_APPROVER_FALLBACKS.has(rawSup2)
+            ? rawSup2
+            : null;
+
+    return {
+        hsSupervisorId,
+        hsSupervisorName,
+        hsSecondarySupervisorId,
+    };
 }
 
 /**
@@ -411,6 +625,11 @@ export async function upsertEmployeeFromHumanSoft(
         topCheckinBranchesMap?: Map<string, string>;
         deptMap?: Map<string, number>;
         posMap?: Map<string, number>;
+        validEmpIds?: Set<string>;
+        activeEmpIds?: Set<string>;
+    },
+    options?: {
+        overwriteSupervisor?: boolean;
     }
 ) {
     if (!raw.employee_code) {
@@ -485,7 +704,20 @@ export async function upsertEmployeeFromHumanSoft(
     // Check if employee already exists in DB
     const existing = await prisma.employees.findUnique({
         where: { emp_id: empId },
-        select: { emp_id: true, pin_hash: true, line_user_id: true, is_active: true, branch_id: true, resignation_date: true }
+        select: {
+            emp_id: true,
+            pin_hash: true,
+            line_user_id: true,
+            is_active: true,
+            branch_id: true,
+            resignation_date: true,
+            is_on_trial: true,
+            probation_end_date: true,
+            hire_date: true,
+            salary_type: true,
+            supervisor_id: true,
+            secondary_supervisor_id: true,
+        }
     });
 
     // Resolve Branch (Intelligent resolution across position title, checkin history, etc.)
@@ -534,12 +766,61 @@ export async function upsertEmployeeFromHumanSoft(
         ? (extractedResignDate || existing?.resignation_date || new Date())
         : null;
 
+    // Probation Status (`begin_dt` & `trial_range` from HumanSoft)
+    const probationInfo = extractHumanSoftProbationInfo(raw, existing);
+    const detectedSalaryType = isHumanSoftDailyOrIntern(raw, empId) ? "daily" : "monthly";
+
+    // Supervisor Resolution (`auth_first_code` & `auth_second_code` from HumanSoft)
+    const supInfo = extractHumanSoftSupervisorInfo(raw, empId);
+    const isSupIdInDb = async (candidateId: string | null): Promise<boolean> => {
+        if (!candidateId) return false;
+        if (caches?.validEmpIds) return caches.validEmpIds.has(candidateId);
+        const found = await prisma.employees.findUnique({ where: { emp_id: candidateId }, select: { emp_id: true } });
+        return Boolean(found);
+    };
+    const isSupIdActiveInDb = async (candidateId: string | null): Promise<boolean> => {
+        if (!candidateId) return false;
+        if (caches?.activeEmpIds) return caches.activeEmpIds.has(candidateId);
+        const found = await prisma.employees.findUnique({ where: { emp_id: candidateId }, select: { is_active: true } });
+        return Boolean(found?.is_active);
+    };
+
+    const hsSup1Valid = await isSupIdInDb(supInfo.hsSupervisorId);
+    const hsSup2Valid = await isSupIdInDb(supInfo.hsSecondarySupervisorId);
+    const validHsSup1 = hsSup1Valid ? supInfo.hsSupervisorId : null;
+    const validHsSup2 = hsSup2Valid ? supInfo.hsSecondarySupervisorId : null;
+
+    const currentSup1 = existing?.supervisor_id ? existing.supervisor_id.trim().toUpperCase() : null;
+    const currentSup2 = existing?.secondary_supervisor_id ? existing.secondary_supervisor_id.trim().toUpperCase() : null;
+    const currentSup1Active = await isSupIdActiveInDb(currentSup1);
+    const currentSup2Active = await isSupIdActiveInDb(currentSup2);
+
+    const shouldAssignSup1 = Boolean(
+        validHsSup1 &&
+        (!existing || !currentSup1 || !currentSup1Active || options?.overwriteSupervisor)
+    );
+    const resolvedSup1 = shouldAssignSup1 ? validHsSup1 : currentSup1;
+
+    const shouldAssignSup2 = Boolean(
+        validHsSup2 &&
+        validHsSup2 !== resolvedSup1 &&
+        (!existing || (!currentSup1 && !currentSup2) || (currentSup2 && !currentSup2Active) || options?.overwriteSupervisor)
+    );
+
     // Base salary (if available in raw or detail)
     const baseSalary = raw.salary != null && !isNaN(Number(raw.salary)) && Number(raw.salary) > 0
         ? Number(raw.salary)
         : undefined;
 
     if (existing) {
+        const wasOnTrialBefore = Boolean(existing.is_on_trial);
+        const probationChanged = wasOnTrialBefore !== probationInfo.isOnTrial;
+        const passedProbationUpdated = Boolean(isActive && wasOnTrialBefore && !probationInfo.isOnTrial);
+        const supervisorChanged = Boolean(
+            (shouldAssignSup1 && validHsSup1 !== currentSup1) ||
+            (shouldAssignSup2 && validHsSup2 !== currentSup2)
+        );
+
         // Update existing employee without overriding credentials
         const updated = await prisma.employees.update({
             where: { emp_id: empId },
@@ -564,7 +845,10 @@ export async function upsertEmployeeFromHumanSoft(
                 address: raw.address?.trim() || undefined,
                 is_active: isActive,
                 resignation_date: resignationDate,
-                ...(isActive ? {} : { is_on_trial: false }),
+                is_on_trial: probationInfo.isOnTrial,
+                probation_end_date: probationInfo.probationEndDate,
+                ...(shouldAssignSup1 ? { supervisor_id: validHsSup1 } : {}),
+                ...(shouldAssignSup2 ? { secondary_supervisor_id: validHsSup2 } : {}),
                 base_salary: baseSalary !== undefined ? baseSalary : undefined,
             }
         });
@@ -573,6 +857,11 @@ export async function upsertEmployeeFromHumanSoft(
             employee: updated,
             markedResigned: !isActive,
             wasActiveBefore: Boolean(existing.is_active),
+            probationChanged,
+            passedProbationUpdated,
+            supervisorChanged,
+            deferredSupervisorId: !hsSup1Valid && supInfo.hsSupervisorId ? supInfo.hsSupervisorId : null,
+            deferredSecondarySupervisorId: !hsSup2Valid && supInfo.hsSecondarySupervisorId ? supInfo.hsSecondarySupervisorId : null,
         };
     } else {
         // Create brand new employee
@@ -599,17 +888,29 @@ export async function upsertEmployeeFromHumanSoft(
                 address: raw.address?.trim() || null,
                 is_active: isActive,
                 resignation_date: resignationDate,
+                is_on_trial: probationInfo.isOnTrial,
+                probation_end_date: probationInfo.probationEndDate,
+                supervisor_id: validHsSup1,
+                secondary_supervisor_id: validHsSup2 && validHsSup2 !== validHsSup1 ? validHsSup2 : null,
                 base_salary: baseSalary !== undefined ? baseSalary : null,
                 is_onboarding_complete: false,
                 is_checkin_exempt: false,
-                salary_type: "monthly"
+                salary_type: detectedSalaryType
             }
         });
+        caches?.validEmpIds?.add(empId);
+        if (isActive) caches?.activeEmpIds?.add(empId);
+
         return {
             action: "created" as const,
             employee: created,
             markedResigned: !isActive,
             wasActiveBefore: false,
+            probationChanged: probationInfo.isOnTrial,
+            passedProbationUpdated: false,
+            supervisorChanged: Boolean(validHsSup1 || validHsSup2),
+            deferredSupervisorId: !hsSup1Valid && supInfo.hsSupervisorId ? supInfo.hsSupervisorId : null,
+            deferredSecondarySupervisorId: !hsSup2Valid && supInfo.hsSecondarySupervisorId ? supInfo.hsSecondarySupervisorId : null,
         };
     }
 }
@@ -623,6 +924,15 @@ export interface SyncResult {
     resignedCount?: number;
     newlyResignedCount?: number;
     resignedUpdatedCount?: number;
+    onTrialCount?: number;
+    newlyPassedProbationCount?: number;
+    newlyOnTrialCount?: number;
+    probationChangedCount?: number;
+    probationUpdatedCount?: number;
+    passedProbationUpdatedCount?: number;
+    missingSupervisorCount?: number;
+    diffSupervisorCount?: number;
+    supervisorUpdatedCount?: number;
     createdCount: number;
     updatedCount: number;
     skippedCount: number;
@@ -640,6 +950,19 @@ export interface SyncResult {
         db_is_active?: boolean;
         is_status_changed_to_resigned?: boolean;
         resignation_date?: string | null;
+        is_on_trial?: boolean;
+        db_is_on_trial?: boolean;
+        probation_end_date?: string | null;
+        pass_probation_date?: string | null;
+        is_status_changed_to_passed_probation?: boolean;
+        is_status_changed_to_on_trial?: boolean;
+        is_probation_status_changed?: boolean;
+        hs_supervisor_id?: string | null;
+        hs_supervisor_name?: string | null;
+        db_supervisor_id?: string | null;
+        db_supervisor_name?: string | null;
+        is_missing_supervisor?: boolean;
+        is_supervisor_different?: boolean;
     }[];
 }
 
@@ -648,7 +971,9 @@ export interface SyncResult {
  * If `dryRun: true`, it will preview the differences without writing to DB.
  * If `selectedEmpIds` is provided, only those employees will be synchronized.
  */
-export async function syncAllHumanSoftEmployees(options: { dryRun?: boolean; selectedEmpIds?: string[] } = {}): Promise<SyncResult> {
+export async function syncAllHumanSoftEmployees(
+    options: { dryRun?: boolean; selectedEmpIds?: string[]; overwriteSupervisor?: boolean } = {}
+): Promise<SyncResult> {
     const listRes = await fetchHumanSoftAllEmployeesList();
     if (!listRes.ok || !listRes.employees) {
         return {
@@ -674,7 +999,19 @@ export async function syncAllHumanSoftEmployees(options: { dryRun?: boolean; sel
     // Load existing employees, branches, and bulk top checkin branches in just 3 queries total
     const [existingEmployees, allBranches, topCheckinBranchesMap] = await Promise.all([
         prisma.employees.findMany({
-            select: { emp_id: true, name: true, is_active: true, branch_id: true, resignation_date: true }
+            select: {
+                emp_id: true,
+                name: true,
+                nickname: true,
+                is_active: true,
+                branch_id: true,
+                resignation_date: true,
+                is_on_trial: true,
+                probation_end_date: true,
+                hire_date: true,
+                supervisor_id: true,
+                secondary_supervisor_id: true,
+            }
         }),
         prisma.branches.findMany({
             select: { id: true, name: true }
@@ -683,6 +1020,10 @@ export async function syncAllHumanSoftEmployees(options: { dryRun?: boolean; sel
     ]);
 
     const existingMap = new Map(existingEmployees.map(e => [e.emp_id.trim().toUpperCase(), e]));
+    const validEmpIds = new Set(existingEmployees.map(e => e.emp_id.trim().toUpperCase()));
+    const activeEmpIds = new Set(
+        existingEmployees.filter(e => e.is_active).map(e => e.emp_id.trim().toUpperCase())
+    );
 
     // Probe active DB employees omitted from `get-employee-list` (e.g. resigned employees whose final payroll `out_dt` passed)
     const selectedSet = options.selectedEmpIds && options.selectedEmpIds.length > 0
@@ -717,6 +1058,43 @@ export async function syncAllHumanSoftEmployees(options: { dryRun?: boolean; sel
             const hsIsActive = !isHumanSoftResigned(hs);
             const resignDt = extractHumanSoftResignDate(hs);
             const isStatusChangedToResigned = Boolean(existingEmp && existingEmp.is_active && !hsIsActive);
+
+            const probationInfo = extractHumanSoftProbationInfo(hs, existingEmp);
+            const isStatusChangedToPassedProbation = Boolean(
+                existingEmp && existingEmp.is_active && hsIsActive && existingEmp.is_on_trial && !probationInfo.isOnTrial
+            );
+            const isStatusChangedToOnTrial = Boolean(
+                existingEmp && existingEmp.is_active && hsIsActive && !existingEmp.is_on_trial && probationInfo.isOnTrial
+            );
+            const isProbationStatusChanged = isStatusChangedToPassedProbation || isStatusChangedToOnTrial;
+
+            const supInfo = extractHumanSoftSupervisorInfo(hs, code);
+            const dbSupId = existingEmp?.supervisor_id ? existingEmp.supervisor_id.trim().toUpperCase() : null;
+            const dbSupObj = dbSupId ? existingMap.get(dbSupId) : null;
+            const dbSupName = dbSupObj
+                ? `${dbSupObj.name}${dbSupObj.nickname && !dbSupObj.name.includes(`(${dbSupObj.nickname})`) ? ` (${dbSupObj.nickname})` : ""}`
+                : dbSupId;
+            const hsSupDbObj = supInfo.hsSupervisorId ? existingMap.get(supInfo.hsSupervisorId) : null;
+            const hsSupDisplayName = hsSupDbObj
+                ? `${hsSupDbObj.name}${hsSupDbObj.nickname && !hsSupDbObj.name.includes(`(${hsSupDbObj.nickname})`) ? ` (${hsSupDbObj.nickname})` : ""}`
+                : supInfo.hsSupervisorName;
+
+            const isMissingSupervisor = Boolean(
+                hsIsActive &&
+                supInfo.hsSupervisorId &&
+                (validEmpIds.has(supInfo.hsSupervisorId) || hsMap.has(supInfo.hsSupervisorId)) &&
+                (!existingEmp || !dbSupId || !activeEmpIds.has(dbSupId))
+            );
+            const isSupervisorDifferent = Boolean(
+                hsIsActive &&
+                supInfo.hsSupervisorId &&
+                (validEmpIds.has(supInfo.hsSupervisorId) || hsMap.has(supInfo.hsSupervisorId)) &&
+                existingEmp &&
+                dbSupId &&
+                activeEmpIds.has(dbSupId) &&
+                dbSupId !== supInfo.hsSupervisorId
+            );
+
             return {
                 emp_id: code,
                 name,
@@ -729,15 +1107,37 @@ export async function syncAllHumanSoftEmployees(options: { dryRun?: boolean; sel
                 is_active: hsIsActive,
                 db_is_active: existingEmp ? existingEmp.is_active : undefined,
                 is_status_changed_to_resigned: isStatusChangedToResigned,
-                resignation_date: resignDt ? resignDt.toISOString().split("T")[0] : (existingEmp?.resignation_date ? existingEmp.resignation_date.toISOString().split("T")[0] : null)
+                resignation_date: resignDt ? resignDt.toISOString().split("T")[0] : (existingEmp?.resignation_date ? existingEmp.resignation_date.toISOString().split("T")[0] : null),
+                is_on_trial: probationInfo.isOnTrial,
+                db_is_on_trial: existingEmp ? existingEmp.is_on_trial : undefined,
+                probation_end_date: probationInfo.probationEndDate ? probationInfo.probationEndDate.toISOString().split("T")[0] : null,
+                pass_probation_date: probationInfo.passProbationDate ? probationInfo.passProbationDate.toISOString().split("T")[0] : null,
+                is_status_changed_to_passed_probation: isStatusChangedToPassedProbation,
+                is_status_changed_to_on_trial: isStatusChangedToOnTrial,
+                is_probation_status_changed: isProbationStatusChanged,
+                hs_supervisor_id: supInfo.hsSupervisorId,
+                hs_supervisor_name: hsSupDisplayName,
+                db_supervisor_id: dbSupId,
+                db_supervisor_name: dbSupName,
+                is_missing_supervisor: isMissingSupervisor,
+                is_supervisor_different: isSupervisorDifferent,
             };
         }));
 
-        // Put newly-resigned (awaiting sync) and brand-new employees first so HR sees actionable rows immediately
+        // Put actionable rows (passed probation, newly on trial, missing supervisor, newly resigned, brand-new) first
         previewItems.sort((a, b) => {
-            const rankA = a.is_status_changed_to_resigned ? 0 : a.is_new ? 1 : !a.is_active ? 2 : 3;
-            const rankB = b.is_status_changed_to_resigned ? 0 : b.is_new ? 1 : !b.is_active ? 2 : 3;
-            if (rankA !== rankB) return rankA - rankB;
+            const rank = (item: typeof previewItems[number]) => {
+                if (item.is_status_changed_to_passed_probation) return 0;
+                if (item.is_status_changed_to_on_trial) return 1;
+                if (item.is_missing_supervisor && !item.is_new) return 2;
+                if (item.is_status_changed_to_resigned) return 3;
+                if (item.is_new) return 4;
+                if (item.is_active && item.is_on_trial) return 5;
+                if (!item.is_active) return 6;
+                return 7;
+            };
+            const rDiff = rank(a) - rank(b);
+            if (rDiff !== 0) return rDiff;
             return a.emp_id.localeCompare(b.emp_id);
         });
 
@@ -745,6 +1145,12 @@ export async function syncAllHumanSoftEmployees(options: { dryRun?: boolean; sel
         const existingItems = previewItems.filter(p => !p.is_new);
         const resignedItems = previewItems.filter(p => !p.is_active);
         const newlyResignedItems = previewItems.filter(p => p.is_status_changed_to_resigned);
+        const onTrialItems = previewItems.filter(p => p.is_active && p.is_on_trial);
+        const newlyPassedProbationItems = previewItems.filter(p => p.is_status_changed_to_passed_probation);
+        const newlyOnTrialItems = previewItems.filter(p => p.is_status_changed_to_on_trial);
+        const probationChangedItems = previewItems.filter(p => p.is_probation_status_changed);
+        const missingSupItems = previewItems.filter(p => p.is_missing_supervisor);
+        const diffSupItems = previewItems.filter(p => p.is_supervisor_different);
 
         return {
             ok: true,
@@ -754,6 +1160,15 @@ export async function syncAllHumanSoftEmployees(options: { dryRun?: boolean; sel
             resignedCount: resignedItems.length,
             newlyResignedCount: newlyResignedItems.length,
             resignedUpdatedCount: 0,
+            onTrialCount: onTrialItems.length,
+            newlyPassedProbationCount: newlyPassedProbationItems.length,
+            newlyOnTrialCount: newlyOnTrialItems.length,
+            probationChangedCount: probationChangedItems.length,
+            probationUpdatedCount: 0,
+            passedProbationUpdatedCount: 0,
+            missingSupervisorCount: missingSupItems.length,
+            diffSupervisorCount: diffSupItems.length,
+            supervisorUpdatedCount: 0,
             createdCount: 0,
             updatedCount: 0,
             skippedCount: 0,
@@ -773,8 +1188,16 @@ export async function syncAllHumanSoftEmployees(options: { dryRun?: boolean; sel
     let createdCount = 0;
     let updatedCount = 0;
     let resignedUpdatedCount = 0;
+    let probationUpdatedCount = 0;
+    let passedProbationUpdatedCount = 0;
+    let supervisorUpdatedCount = 0;
     let skippedCount = 0;
     const errors: string[] = listRes.errors ? [...listRes.errors] : [];
+    const deferredSupLinks: Array<{
+        empId: string;
+        sup1: string | null;
+        sup2: string | null;
+    }> = [];
 
     const employeesToSync = selectedSet
         ? hsEmployees.filter(hs => selectedSet.has(hs.employee_code.trim().toUpperCase()))
@@ -792,12 +1215,20 @@ export async function syncAllHumanSoftEmployees(options: { dryRun?: boolean; sel
 
     for (const hs of employeesToSync) {
         try {
-            const res = await upsertEmployeeFromHumanSoft(hs, {
-                allBranches,
-                topCheckinBranchesMap,
-                deptMap,
-                posMap
-            });
+            const res = await upsertEmployeeFromHumanSoft(
+                hs,
+                {
+                    allBranches,
+                    topCheckinBranchesMap,
+                    deptMap,
+                    posMap,
+                    validEmpIds,
+                    activeEmpIds,
+                },
+                {
+                    overwriteSupervisor: options.overwriteSupervisor,
+                }
+            );
             if (res.action === "created") {
                 createdCount++;
             } else if (res.action === "updated") {
@@ -806,9 +1237,48 @@ export async function syncAllHumanSoftEmployees(options: { dryRun?: boolean; sel
             if (res.markedResigned) {
                 resignedUpdatedCount++;
             }
+            if (res.probationChanged) {
+                probationUpdatedCount++;
+            }
+            if (res.passedProbationUpdated) {
+                passedProbationUpdatedCount++;
+            }
+            if (res.supervisorChanged) {
+                supervisorUpdatedCount++;
+            }
+            if (res.deferredSupervisorId || res.deferredSecondarySupervisorId) {
+                deferredSupLinks.push({
+                    empId: res.employee.emp_id,
+                    sup1: res.deferredSupervisorId || null,
+                    sup2: res.deferredSecondarySupervisorId || null,
+                });
+            }
         } catch (err: any) {
             errors.push(`[${hs.employee_code}] ${err.message}`);
             skippedCount++;
+        }
+    }
+
+    // Second pass: link any supervisor newly created later in the same sync batch
+    for (const def of deferredSupLinks) {
+        const nextSup1 = def.sup1 && validEmpIds.has(def.sup1) ? def.sup1 : undefined;
+        const nextSup2 =
+            def.sup2 && validEmpIds.has(def.sup2) && def.sup2 !== nextSup1
+                ? def.sup2
+                : undefined;
+        if (nextSup1 || nextSup2) {
+            try {
+                await prisma.employees.update({
+                    where: { emp_id: def.empId },
+                    data: {
+                        ...(nextSup1 ? { supervisor_id: nextSup1 } : {}),
+                        ...(nextSup2 ? { secondary_supervisor_id: nextSup2 } : {}),
+                    },
+                });
+                supervisorUpdatedCount++;
+            } catch {
+                // ignore deferred supervisor link failure
+            }
         }
     }
 
@@ -819,6 +1289,9 @@ export async function syncAllHumanSoftEmployees(options: { dryRun?: boolean; sel
         newCount: 0,
         existingCount: hsEmployees.length,
         resignedUpdatedCount,
+        probationUpdatedCount,
+        passedProbationUpdatedCount,
+        supervisorUpdatedCount,
         createdCount,
         updatedCount,
         skippedCount,

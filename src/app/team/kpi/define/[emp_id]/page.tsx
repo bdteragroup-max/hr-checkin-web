@@ -113,7 +113,10 @@ export default function KPIDefinePage() {
 
         if (existingAnnual) {
             setExistingEvalId(existingAnnual.id);
-            setIsReadOnly(existingAnnual.status !== "draft" && existingAnnual.status !== "pending_employee");
+            setIsReadOnly(
+                employee?.is_primary_supervisor === false ||
+                (existingAnnual.status !== "draft" && existingAnnual.status !== "pending_employee")
+            );
             setItems(existingAnnual.items || []);
             if (existingAnnual.period_start) setPeriodStart(existingAnnual.period_start.split("T")[0]);
             if (existingAnnual.period_end) setPeriodEnd(existingAnnual.period_end.split("T")[0]);
@@ -121,7 +124,7 @@ export default function KPIDefinePage() {
         }
 
         setExistingEvalId(null);
-        setIsReadOnly(false);
+        setIsReadOnly(employee?.is_primary_supervisor === false);
         if (isYearEnd) {
             setPeriodStart(`${targetYear}-07-01`);
             setPeriodEnd(`${targetYear}-12-31`);
@@ -239,7 +242,10 @@ export default function KPIDefinePage() {
                     });
 
                     if (existing) {
-                        setIsReadOnly(existing.status !== 'draft' && existing.status !== 'pending_employee');
+                        setIsReadOnly(
+                            data.employee.is_primary_supervisor === false ||
+                            (existing.status !== 'draft' && existing.status !== 'pending_employee')
+                        );
                         setItems(existing.items || []);
                         setPeriodStart(existing.period_start ? existing.period_start.split('T')[0] : "");
                         setPeriodEnd(existing.period_end ? existing.period_end.split('T')[0] : "");
@@ -247,7 +253,7 @@ export default function KPIDefinePage() {
                         setYear(existing.year || new Date().getFullYear());
                         setCurrentRound(existing.evaluation_no || (category === "MONTHLY" ? new Date().getMonth() + 1 : 1));
                     } else {
-                        setIsReadOnly(false);
+                        setIsReadOnly(data.employee.is_primary_supervisor === false);
                         if (category === "PROBATION") {
                             const roundNo = targetRound || (completedRounds + 1);
                             setCurrentRound(roundNo);
@@ -406,7 +412,7 @@ export default function KPIDefinePage() {
                 router.push("/team/kpi?success=true");
             } else {
                 const data = await res.json();
-                alert(data.error || "เกิดข้อผิดพลาด");
+                alert(data.message || data.error || "เกิดข้อผิดพลาด");
             }
         } catch (e) {
             alert("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
@@ -423,10 +429,33 @@ export default function KPIDefinePage() {
     if (!empInfo) return <div className={styles.loading}>ไม่พบข้อมูลพนักงาน</div>;
 
     const isLeader = (empInfo?._count?.subordinates || 0) > 0;
+    const isCoEvaluatorOnly = empInfo?.is_primary_supervisor === false;
 
     return (
         <div className={styles.wrapper}>
             <div className={styles.wrap}>
+                {isCoEvaluatorOnly && (
+                    <div
+                        style={{
+                            marginBottom: 16,
+                            padding: "12px 16px",
+                            borderRadius: 12,
+                            background: "#fffbeb",
+                            border: "1px solid #fcd34d",
+                            color: "#92400e",
+                            fontSize: 13,
+                            fontWeight: 600,
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 8,
+                        }}
+                    >
+                        <ExclamationTriangleIcon width={18} style={{ flexShrink: 0, color: "#d97706" }} />
+                        <span>
+                            คุณเป็นผู้ประเมินร่วม — สามารถดูข้อมูลได้อย่างเดียว เฉพาะหัวหน้างานหลัก ({empInfo?.primary_supervisor_name || "-"}) เท่านั้นที่สามารถกำหนดและประเมิน KPI ได้
+                        </span>
+                    </div>
+                )}
                 {/* ── HERO TITLE ── */}
                 <div className={styles.hero}>
                     <h1 className={styles.heroH1}>
