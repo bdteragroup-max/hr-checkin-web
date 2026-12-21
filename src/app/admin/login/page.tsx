@@ -43,7 +43,15 @@ export default function LoginPage() {
             });
             const data = await res.json();
             if (res.ok && data.ok) {
-                router.push("/admin");
+                const params = new URLSearchParams(window.location.search);
+                const rawNext = params.get("next") || "";
+                const safeNext =
+                    rawNext.startsWith("/admin") &&
+                    !rawNext.startsWith("//") &&
+                    !rawNext.startsWith("/admin/login")
+                        ? rawNext
+                        : "/admin";
+                router.push(safeNext);
             } else if (data?.error === "TOO_MANY_ATTEMPTS" || data?.error === "RATE_LIMITED") {
                 setError(data.message || "ทำรายการผิดพลาดเกินกำหนด กรุณารอสักครู่แล้วลองใหม่");
             } else if (data?.error === "BOT_DETECTED" || data?.error === "BOT_ACCESS_DENIED") {

@@ -49,13 +49,21 @@ export default function OrganizationPage() {
     const queryClient = useQueryClient();
     const { data: orgData, isLoading: loading, refetch: reload } = useQuery({
         queryKey: ['admin-organization'],
+        retry: false,
         queryFn: async () => {
             const [divRes, deptRes, posRes, branchRes] = await Promise.all([
-                fetch("/api/admin/organization/divisions"),
-                fetch("/api/admin/organization/departments"),
-                fetch("/api/admin/organization/positions"),
-                fetch("/api/admin/branches")
+                fetch("/api/admin/organization/divisions", { cache: "no-store" }),
+                fetch("/api/admin/organization/departments", { cache: "no-store" }),
+                fetch("/api/admin/organization/positions", { cache: "no-store" }),
+                fetch("/api/admin/branches", { cache: "no-store" })
             ]);
+            if ([divRes, deptRes, posRes, branchRes].some((r) => r.status === 401)) {
+                if (typeof window !== "undefined") {
+                    const nextTarget = `${window.location.pathname}${window.location.search || ""}`;
+                    window.location.replace(`/admin/login?next=${encodeURIComponent(nextTarget)}`);
+                }
+                throw new Error("UNAUTHORIZED");
+            }
             const [divData, deptData, posData, branchData] = await Promise.all([
                 divRes.json(), deptRes.json(), posRes.json(), branchRes.json()
             ]);
@@ -237,6 +245,15 @@ export default function OrganizationPage() {
         } catch (err) { alert("Download failed"); }
     };
 
+    function handleAuthExpired(status: number): boolean {
+        if (status === 401 && typeof window !== "undefined") {
+            const nextTarget = `${window.location.pathname}${window.location.search || ""}`;
+            window.location.replace(`/admin/login?next=${encodeURIComponent(nextTarget)}`);
+            return true;
+        }
+        return false;
+    }
+
     /* Actions... */
     async function saveDept(e: React.FormEvent) {
         e.preventDefault();
@@ -245,6 +262,7 @@ export default function OrganizationPage() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(deptModal)
         });
+        if (handleAuthExpired(res.status)) return;
         if (res.ok) { setDeptModal({ open: false, isEdit: false, id: 0, name: "" }); queryClient.invalidateQueries({ queryKey: ['admin-organization'] }); }
     }
     // ... other save functions (omitted for space, assume same as before)
@@ -255,6 +273,7 @@ export default function OrganizationPage() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(secModal)
         });
+        if (handleAuthExpired(res.status)) return;
         if (res.ok) { setSecModal({ open: false, id: 0, name: "", division_id: 0, isEdit: false }); queryClient.invalidateQueries({ queryKey: ['admin-organization'] }); }
     }
     async function savePos(e: React.FormEvent) {
@@ -264,12 +283,14 @@ export default function OrganizationPage() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(posModal)
         });
+        if (handleAuthExpired(res.status)) return;
         if (res.ok) { setPosModal({ ...posModal, open: false }); queryClient.invalidateQueries({ queryKey: ['admin-organization'] }); }
     }
     async function deleteItem(type: 'dept'|'sec'|'pos', id: number) {
         if (!confirm("Are you sure?")) return;
         const endpoint = type === 'dept' ? '/api/admin/organization/divisions' : (type === 'sec' ? '/api/admin/organization/departments' : '/api/admin/organization/positions');
         const res = await fetch(endpoint, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+        if (handleAuthExpired(res.status)) return;
         if (res.ok) queryClient.invalidateQueries({ queryKey: ['admin-organization'] });
     }
 

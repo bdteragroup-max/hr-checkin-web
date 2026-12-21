@@ -28,7 +28,8 @@ export async function GET() {
 
             return NextResponse.json({
                 ok: true,
-                admin
+                admin,
+                hasAdminToken: true,
             });
         } else {
             // It's a supervisor using employee token
@@ -42,7 +43,8 @@ export async function GET() {
                     username: emp?.emp_id,
                     full_name: emp?.nickname ? `${emp.name} (${emp.nickname})` : emp?.name,
                     role: "SUPERVISOR"
-                }
+                },
+                hasAdminToken: false,
             });
         }
     } catch (error: any) {

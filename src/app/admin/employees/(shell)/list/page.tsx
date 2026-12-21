@@ -163,12 +163,26 @@ export default function AdminEmployeesPage() {
 
     const { data: orgData } = useQuery({
         queryKey: ["admin-org-data"],
+        retry: false,
         queryFn: async () => {
+            const [bRes, dResRaw, pResRaw, eResRaw] = await Promise.all([
+                fetch("/api/branches", { cache: "no-store" }),
+                fetch("/api/admin/organization/departments", { cache: "no-store" }),
+                fetch("/api/admin/organization/positions", { cache: "no-store" }),
+                fetch("/api/admin/employees?minimal=1&status=all", { cache: "no-store" })
+            ]);
+            if ([dResRaw, pResRaw, eResRaw].some((r) => r.status === 401)) {
+                if (typeof window !== "undefined") {
+                    const nextTarget = `${window.location.pathname}${window.location.search || ""}`;
+                    window.location.replace(`/admin/login?next=${encodeURIComponent(nextTarget)}`);
+                }
+                throw new Error("UNAUTHORIZED");
+            }
             const [b, dRes, pRes, eRes] = await Promise.all([
-                fetch("/api/branches", { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
-                fetch("/api/admin/organization/departments", { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
-                fetch("/api/admin/organization/positions", { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
-                fetch("/api/admin/employees?minimal=1&status=all", { cache: "no-store" }).then((r) => r.json()).catch(() => ({}))
+                bRes.json().catch(() => ({})),
+                dResRaw.json().catch(() => ({})),
+                pResRaw.json().catch(() => ({})),
+                eResRaw.json().catch(() => ({}))
             ]);
             return {
                 branches: (b.branches || []) as Branch[],

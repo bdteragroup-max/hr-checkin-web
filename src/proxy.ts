@@ -80,6 +80,32 @@ export function proxy(req: NextRequest) {
         }
     }
 
+    // 3.5 Redirect unauthenticated / expired-cookie navigations on /admin/* straight to /admin/login
+    const isAdminPage = pathname === "/admin" || pathname.startsWith("/admin/");
+    const isAdminPublicEndpoint =
+        pathname === "/admin/login" || pathname === "/admin/logout";
+    if (isAdminPage && !isAdminPublicEndpoint && req.method.toUpperCase() === "GET") {
+        const hasAdminCookie = Boolean(req.cookies.get("admin_token")?.value);
+        const hasEmployeeCookie = Boolean(req.cookies.get("token")?.value);
+        const isSupervisorRecordsPath =
+            pathname === "/admin/records" || pathname.startsWith("/admin/records/");
+
+        const missingRequiredCookie = isSupervisorRecordsPath
+            ? !hasAdminCookie && !hasEmployeeCookie
+            : !hasAdminCookie;
+
+        if (missingRequiredCookie) {
+            const loginUrl = req.nextUrl.clone();
+            const targetPath = `${pathname}${req.nextUrl.search || ""}`;
+            loginUrl.pathname = "/admin/login";
+            loginUrl.search =
+                targetPath && targetPath !== "/admin"
+                    ? `?next=${encodeURIComponent(targetPath)}`
+                    : "";
+            return applySecurityHeaders(NextResponse.redirect(loginUrl));
+        }
+    }
+
     // 4. Cross-site POST/PUT/PATCH/DELETE protection & per-IP Rate Limiting on APIs
     if (isApi) {
         const method = req.method.toUpperCase();

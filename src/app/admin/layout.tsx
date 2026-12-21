@@ -32,9 +32,20 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
     const searchParams = useSearchParams();
     const [admin, setAdmin] = useState<any>(null);
+    const [hasAdminToken, setHasAdminToken] = useState<boolean>(false);
     const [loading, setLoading] = useState(true);
     const [isEmployeesExpanded, setIsEmployeesExpanded] = useState(false);
     const isLoginPage = pathname === "/admin/login";
+
+    function redirectToAdminLogin() {
+        if (typeof window === "undefined" || isLoginPage) return;
+        const currentTarget = `${window.location.pathname}${window.location.search || ""}`;
+        const nextQuery =
+            currentTarget && currentTarget !== "/admin" && !currentTarget.startsWith("/admin/login")
+                ? `?next=${encodeURIComponent(currentTarget)}`
+                : "";
+        window.location.replace(`/admin/login${nextQuery}`);
+    }
 
     useEffect(() => {
         if (isLoginPage) {
@@ -42,25 +53,40 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
             return;
         }
 
+        let cancelled = false;
         setLoading(true);
-        fetch("/api/admin/me")
+        fetch("/api/admin/me", { cache: "no-store" })
             .then(res => {
                 if (!res.ok) throw new Error("API_ERROR_" + res.status);
                 return res.json();
             })
             .then(data => {
-                if (data.ok) setAdmin(data.admin);
-                else setAdmin({ role: 'GUEST' });
-            })
-            .catch(err => {
-                console.error("Role Fetch Error:", err);
-                setAdmin({ role: 'ERROR' });
-                // If it's a 401, redirect to login
-                if (err.message?.includes("401") && !isLoginPage) {
-                    window.location.href = "/admin/login";
+                if (cancelled) return;
+                if (data.ok && data.admin) {
+                    setAdmin(data.admin);
+                    setHasAdminToken(Boolean(data.hasAdminToken));
+                } else {
+                    setAdmin({ role: "GUEST" });
+                    setHasAdminToken(false);
+                    redirectToAdminLogin();
                 }
             })
-            .finally(() => setLoading(false));
+            .catch(err => {
+                if (cancelled) return;
+                console.error("Role Fetch Error:", err);
+                setAdmin({ role: "ERROR" });
+                setHasAdminToken(false);
+                if (!isLoginPage) {
+                    redirectToAdminLogin();
+                }
+            })
+            .finally(() => {
+                if (!cancelled) setLoading(false);
+            });
+
+        return () => {
+            cancelled = true;
+        };
     }, [isLoginPage]);
 
     useEffect(() => {
@@ -74,16 +100,17 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
     function hasAccess(path: string) {
         if (!role || role === 'ERROR' || role === 'GUEST') return false;
         const upRole = role.toUpperCase();
-        if (upRole === "SUPER_ADMIN" || upRole === "ADMIN") return true;
+        if (upRole === "SUPER_ADMIN" || upRole === "ADMIN" || upRole.endsWith("_ADMIN")) return true;
 
         if (upRole === "SUPERVISOR") {
-            // Supervisor can ONLY see records page
+            // Supervisor (employee token fallback without admin_token) can ONLY see records page
             return path === "/admin/records" || path.startsWith("/admin/records/");
         }
 
         if (upRole === "WAREHOUSE_MANAGER") {
-            // Warehouse Manager can only see Dashboard, Assets (Items/Equipment), and Cars
+            // Warehouse Manager can see Dashboard, Announcements, Assets (Items/Equipment), Clothing, and Cars
             const allowedPaths = [
+                "/admin/announcements",
                 "/admin/assets",
                 "/admin/cars",
                 "/admin/reports/vehicles",
@@ -98,6 +125,17 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
         }
         return false;
     }
+
+    const canAccessCurrentPath = !loading && hasAccess(pathname);
+
+    useEffect(() => {
+        if (isLoginPage || loading) return;
+
+        // If no valid admin session, or admin_token expired and fell back to SUPERVISOR on an admin-only route -> redirect to /admin/login
+        if (!role || role === "ERROR" || role === "GUEST" || (!hasAdminToken && !hasAccess(pathname))) {
+            redirectToAdminLogin();
+        }
+    }, [isLoginPage, loading, role, hasAdminToken, pathname]);
 
     const inAdminHome = pathname === "/admin";
     const activeTab: TabKey = inAdminHome ? getTabFromSearch(searchParams) : "dashboard";
@@ -156,20 +194,24 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
                             </div>
                             <div className={styles.navSection}>หลัก</div>
 
-                            <Link
-                                href="/admin?tab=dashboard"
-                                className={`${styles.navItem} ${inAdminHome && activeTab === "dashboard" ? styles.active : ""
-                                    }`}
-                            >
-                                <span className={styles.navIcon}><ChartBarIcon width={20} /></span>Dashboard
-                            </Link>
+                            {hasAccess("/admin") && (
+                                <Link
+                                    href="/admin?tab=dashboard"
+                                    className={`${styles.navItem} ${inAdminHome && activeTab === "dashboard" ? styles.active : ""
+                                        }`}
+                                >
+                                    <span className={styles.navIcon}><ChartBarIcon width={20} /></span>Dashboard
+                                </Link>
+                            )}
 
-                            <Link
-                                href="/admin/announcements"
-                                className={`${styles.navItem} ${pathname.startsWith("/admin/announcements") ? styles.active : ""}`}
-                            >
-                                <span className={styles.navIcon}><MegaphoneIcon width={20} /></span>ประกาศ (Announcements)
-                            </Link>
+                            {hasAccess("/admin/announcements") && (
+                                <Link
+                                    href="/admin/announcements"
+                                    className={`${styles.navItem} ${pathname.startsWith("/admin/announcements") ? styles.active : ""}`}
+                                >
+                                    <span className={styles.navIcon}><MegaphoneIcon width={20} /></span>ประกาศ (Announcements)
+                                </Link>
+                            )}
 
                             {hasAccess("/admin/attendance") && (
                                 <Link
@@ -499,7 +541,41 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
                 </aside>
 
                 {/* ── MAIN ── */}
-                <main className={styles.main}>{children}</main>
+                <main className={styles.main}>
+                    {loading ? (
+                        <div style={{ padding: "48px 24px", textAlign: "center", color: "#64748b", fontSize: 14 }}>
+                            กำลังตรวจสอบสิทธิ์ผู้ดูแลระบบ...
+                        </div>
+                    ) : canAccessCurrentPath ? (
+                        children
+                    ) : !hasAdminToken || !role || role === "ERROR" || role === "GUEST" ? (
+                        <div style={{ padding: "48px 24px", textAlign: "center", color: "#64748b", fontSize: 14 }}>
+                            เซสชันผู้ดูแลระบบหมดอายุ กำลังนำไปยังหน้าเข้าสู่ระบบ...
+                        </div>
+                    ) : (
+                        <div style={{ padding: "48px 24px", textAlign: "center", color: "#475569" }}>
+                            <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 8 }}>ไม่มีสิทธิ์เข้าถึงเมนูนี้</div>
+                            <div style={{ fontSize: 14, color: "#64748b", marginBottom: 16 }}>
+                                บัญชีของคุณ ({role}) ไม่ได้รับอนุญาตให้เข้าถึงหน้านี้
+                            </div>
+                            <Link
+                                href="/admin"
+                                style={{
+                                    display: "inline-block",
+                                    padding: "8px 16px",
+                                    borderRadius: 8,
+                                    background: "#d93025",
+                                    color: "#fff",
+                                    textDecoration: "none",
+                                    fontSize: 14,
+                                    fontWeight: 500,
+                                }}
+                            >
+                                กลับหน้า Dashboard
+                            </Link>
+                        </div>
+                    )}
+                </main>
             </div>
         </div>
     );
