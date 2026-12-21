@@ -242,8 +242,12 @@ export default function KPISelfRatePage() {
             if (res.ok) {
                 router.push("/kpi?success=true");
             } else {
-                const data = await res.json();
-                alert(data.error || "เกิดข้อผิดพลาด");
+                const data = await res.json().catch(() => ({}));
+                if (data?.alreadySubmitted) {
+                    router.push("/kpi?success=true");
+                    return;
+                }
+                alert(data?.message || data?.error || "เกิดข้อผิดพลาด");
             }
         } catch (e) {
             alert("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");

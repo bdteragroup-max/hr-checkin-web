@@ -99,8 +99,88 @@ export async function POST(req: Request) {
                  return NextResponse.json({ error: "CANNOT_UPDATE_ONGOING_EVALUATION" }, { status: 400 });
             }
 
-            await prisma.$transaction([
-                prisma.kpi_items.deleteMany({ where: { kpi_evaluation_id: existing.id } }),
+            // Update existing items in-place to preserve item IDs (prevents P2025 if employee already has /kpi/self-rate open)
+            const existingDbItems = await prisma.kpi_items.findMany({
+                where: { kpi_evaluation_id: existing.id },
+                orderBy: { id: "asc" }
+            });
+            const existingById = new Map(existingDbItems.map(i => [i.id, i]));
+            const usedDbIds = new Set<number>();
+            const txOps: any[] = [];
+
+            for (const it of items) {
+                const sec = String(it.section || "KPI");
+                const rawId = it.id != null ? Number(it.id) : NaN;
+                let matched =
+                    Number.isFinite(rawId) && existingById.has(rawId) && !usedDbIds.has(rawId)
+                        ? existingById.get(rawId)
+                        : undefined;
+
+                if (!matched) {
+                    const normObj = String(it.objective || "").trim().toLowerCase();
+                    matched =
+                        existingDbItems.find(
+                            dbIt =>
+                                !usedDbIds.has(dbIt.id) &&
+                                dbIt.section === sec &&
+                                dbIt.objective.trim().toLowerCase() === normObj
+                        ) ||
+                        existingDbItems.find(
+                            dbIt => !usedDbIds.has(dbIt.id) && dbIt.section === sec
+                        );
+                }
+
+                if (matched) {
+                    usedDbIds.add(matched.id);
+                    txOps.push(
+                        prisma.kpi_items.update({
+                            where: { id: matched.id },
+                            data: {
+                                objective: it.objective,
+                                indicator: it.indicator,
+                                weight: it.weight,
+                                target_1: it.target_1,
+                                target_2: it.target_2,
+                                target_3: it.target_3,
+                                target_4: it.target_4,
+                                target_5: it.target_5,
+                                section: sec
+                            }
+                        })
+                    );
+                } else {
+                    txOps.push(
+                        prisma.kpi_items.create({
+                            data: {
+                                kpi_evaluation_id: existing.id,
+                                objective: it.objective,
+                                indicator: it.indicator,
+                                weight: it.weight,
+                                target_1: it.target_1,
+                                target_2: it.target_2,
+                                target_3: it.target_3,
+                                target_4: it.target_4,
+                                target_5: it.target_5,
+                                section: sec
+                            }
+                        })
+                    );
+                }
+            }
+
+            const idsToDelete = existingDbItems
+                .filter(dbIt => dbIt.section !== "DEVELOPMENT" && !usedDbIds.has(dbIt.id))
+                .map(dbIt => dbIt.id);
+
+            if (idsToDelete.length > 0) {
+                txOps.push(
+                    prisma.kpi_items.deleteMany({
+                        where: { id: { in: idsToDelete } }
+                    })
+                );
+            }
+
+            txOps.push(
                 prisma.kpi_evaluations.update({
                     where: { id: existing.id },
                     data: {
@@ -110,22 +190,12 @@ export async function POST(req: Request) {
                         session_name: resolvedSessionName || existing.session_name,
                         evaluation_no: currentRound || existing.evaluation_no,
                         status: "pending_employee",
-                        items: {
-                            create: items.map(it => ({
-                                objective: it.objective,
-                                indicator: it.indicator,
-                                weight: it.weight,
-                                target_1: it.target_1,
-                                target_2: it.target_2,
-                                target_3: it.target_3,
-                                target_4: it.target_4,
-                                target_5: it.target_5,
-                                section: it.section || "KPI"
-                            }))
-                        }
+                        updated_at: new Date()
                     }
                 })
-            ]);
+            );
+
+            await prisma.$transaction(txOps);
 
             // Notify Employee
             const employee = await prisma.employees.findUnique({
