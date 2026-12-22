@@ -3735,7 +3735,7 @@ export async function sendMissingCheckinReportNotification(data: {
   const statusText = data.status === "pending_supervisor" ? "รอหัวหน้างานอนุมัติ" :
     data.status === "pending_hr" ? "หัวหน้าอนุมัติแล้ว (ส่งต่อ HR)" :
     data.status === "approved" ? "HR อนุมัติเรียบร้อยแล้ว" :
-    data.status === "returned" ? "ส่งตีกลับให้แก้ไข (ข้อมูลไม่ครบ)" :
+    data.status === "returned" ? "ส่งคืน / ตีกลับให้แก้ไข" :
     data.status === "rejected" ? "ไม่อนุมัติ" : data.status;
 
   const evidenceList = data.evidenceUrls
@@ -3943,7 +3943,7 @@ export async function sendMissingCheckinReportNotification(data: {
             contents: [
               {
                 type: "text",
-                text: data.status === "returned" ? "สิ่งที่ต้องแก้ไข (แจ้งจาก HR):" : "หมายเหตุ:",
+                text: data.status === "returned" ? "เหตุผลที่ส่งคืน / แจ้งจาก HR:" : "หมายเหตุ:",
                 color: data.status === "returned" ? "#c2410c" : "#dc2626",
                 size: "xs",
                 weight: "bold"

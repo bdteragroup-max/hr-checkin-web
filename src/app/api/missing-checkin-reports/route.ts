@@ -23,12 +23,70 @@ export function formatPeriodMonthThai(periodMonth: string): string {
     return `${THAI_MONTHS[m - 1] || m} ${y + 543}`;
 }
 
-export function getDefaultCyclePeriodMonth(d = new Date()): string {
-    const bkk = new Date(d.toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
-    let year = bkk.getFullYear();
-    let month = bkk.getMonth() + 1;
-    // Payroll cycle ends on the 25th of each month (26th prev month - 25th current month)
-    if (bkk.getDate() > 25) {
+export function getBangkokDateParts(d = new Date()): {
+    year: number;
+    month: number;
+    day: number;
+    ym: string;
+    ymd: string;
+} {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Bangkok",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+    }).formatToParts(d);
+    const year = Number(parts.find(p => p.type === "year")?.value || d.getFullYear());
+    const month = Number(parts.find(p => p.type === "month")?.value || d.getMonth() + 1);
+    const day = Number(parts.find(p => p.type === "day")?.value || d.getDate());
+    const ym = `${year}-${String(month).padStart(2, "0")}`;
+    const ymd = `${ym}-${String(day).padStart(2, "0")}`;
+    return { year, month, day, ym, ymd };
+}
+
+/**
+ * A payroll period YYYY-MM (covering 26 prev month – 25 YYYY-MM) opens on the 1st of the FOLLOWING month
+ * (after that period's salary has been paid). Therefore, on any day in Bangkok month (year, month),
+ * the latest open payroll period is the previous month.
+ */
+export function getLatestOpenPeriodMonth(d = new Date()): string {
+    const { year, month } = getBangkokDateParts(d);
+    let openYear = year;
+    let openMonth = month - 1;
+    if (openMonth <= 0) {
+        openMonth = 12;
+        openYear -= 1;
+    }
+    return `${openYear}-${String(openMonth).padStart(2, "0")}`;
+}
+
+export function getPeriodOpenDateISO(periodMonth: string): string {
+    const [y, m] = String(periodMonth || "").split("-").map(Number);
+    if (!y || !m) return "";
+    let nextY = y;
+    let nextM = m + 1;
+    if (nextM > 12) {
+        nextM = 1;
+        nextY += 1;
+    }
+    return `${nextY}-${String(nextM).padStart(2, "0")}-01`;
+}
+
+export function isPeriodMonthOpen(periodMonth: string, d = new Date()): boolean {
+    if (!periodMonth || !/^\d{4}-\d{2}$/.test(periodMonth)) return false;
+    return periodMonth <= getLatestOpenPeriodMonth(d);
+}
+
+/**
+ * Maps an individual work_date (YYYY-MM-DD) to its payroll cycle YYYY-MM (cutoff on the 25th).
+ * E.g. 2026-11-25 -> 2026-11, 2026-11-26 -> 2026-12, 2026-12-12 -> 2026-12.
+ */
+export function getPayrollPeriodForWorkDate(workDateStr: string): string {
+    const clean = String(workDateStr || "").trim().slice(0, 10);
+    const parts = clean.split("-").map(Number);
+    if (parts.length !== 3 || parts.some(n => !Number.isFinite(n))) return "";
+    let [year, month, day] = parts;
+    if (day > 25) {
         month += 1;
         if (month > 12) {
             month = 1;
@@ -36,6 +94,14 @@ export function getDefaultCyclePeriodMonth(d = new Date()): string {
         }
     }
     return `${year}-${String(month).padStart(2, "0")}`;
+}
+
+export function getDefaultCyclePeriodMonth(d?: Date): string {
+    if (d) {
+        const { ymd } = getBangkokDateParts(d);
+        return getPayrollPeriodForWorkDate(ymd);
+    }
+    return getLatestOpenPeriodMonth();
 }
 
 export function normalizeReportItems(row: any): MissingCheckinDayItem[] {
@@ -75,10 +141,10 @@ export function derivePeriodMonthFromRow(row: any): string {
     }
     const items = normalizeReportItems(row);
     if (items[0]?.work_date) {
-        const dt = new Date(`${items[0].work_date}T00:00:00+07:00`);
-        if (!isNaN(dt.getTime())) return getDefaultCyclePeriodMonth(dt);
+        const mapped = getPayrollPeriodForWorkDate(items[0].work_date);
+        if (mapped) return mapped;
     }
-    return getDefaultCyclePeriodMonth();
+    return getLatestOpenPeriodMonth();
 }
 
 export function formatDateDMYThai(dateStr: string): string {
@@ -208,7 +274,7 @@ export async function GET() {
 
     try {
         await ensureTableExists();
-        const defaultPeriod = getDefaultCyclePeriodMonth();
+        const defaultPeriod = getLatestOpenPeriodMonth();
         const [rows, nextDocNo, emp] = await Promise.all([
             prisma.$queryRawUnsafe<any[]>(
                 `SELECT * FROM "missing_checkin_reports" WHERE "emp_id" = $1 ORDER BY "created_at" DESC`,
@@ -238,6 +304,7 @@ export async function GET() {
             list: formattedList,
             next_doc_no: nextDocNo,
             default_period_month: defaultPeriod,
+            latest_open_period_month: defaultPeriod,
             employee: emp
         });
     } catch (e: any) {
@@ -255,7 +322,18 @@ export async function POST(request: Request) {
         const body = await request.json();
         const periodMonth: string = (body.period_month && /^\d{4}-\d{2}$/.test(body.period_month))
             ? body.period_month
-            : getDefaultCyclePeriodMonth();
+            : getLatestOpenPeriodMonth();
+
+        if (!isPeriodMonthOpen(periodMonth)) {
+            const openDateThai = formatDateDMYThai(getPeriodOpenDateISO(periodMonth));
+            return NextResponse.json(
+                {
+                    ok: false,
+                    error: `รอบเงินเดือน ${formatPeriodMonthThai(periodMonth)} ยังไม่เปิดให้ยื่นคำร้องเนื่องจากยังไม่ได้รับเงินเดือน ระบบจะเปิดให้ยื่นตั้งแต่วันที่ ${openDateThai} เป็นต้นไป`
+                },
+                { status: 400 }
+            );
+        }
 
         // Parse items array (or legacy single item fields)
         let rawItems: MissingCheckinDayItem[] = [];
@@ -296,6 +374,14 @@ export async function POST(request: Request) {
                 return NextResponse.json({
                     ok: false,
                     error: `กรุณากรอกวันที่ เวลาเข้า-ออก และรายละเอียดงานให้ครบถ้วน (รายการที่ ${i + 1})`
+                }, { status: 400 });
+            }
+            const itemPeriod = getPayrollPeriodForWorkDate(it.work_date);
+            if (!itemPeriod || !isPeriodMonthOpen(itemPeriod)) {
+                const openDateThai = itemPeriod ? formatDateDMYThai(getPeriodOpenDateISO(itemPeriod)) : "1 ของเดือนถัดไป";
+                return NextResponse.json({
+                    ok: false,
+                    error: `วันที่ ${formatDateDMYThai(it.work_date)} (รายการที่ ${i + 1}) อยู่ในรอบเงินเดือน ${formatPeriodMonthThai(itemPeriod)} ซึ่งยังไม่ได้รับเงินเดือน ระบบจะเปิดให้ยื่นตั้งแต่วันที่ ${openDateThai} เป็นต้นไป`
                 }, { status: 400 });
             }
         }
@@ -475,6 +561,17 @@ export async function PUT(request: Request) {
             ? body.period_month
             : derivePeriodMonthFromRow(existing);
 
+        if (!isPeriodMonthOpen(periodMonth)) {
+            const openDateThai = formatDateDMYThai(getPeriodOpenDateISO(periodMonth));
+            return NextResponse.json(
+                {
+                    ok: false,
+                    error: `รอบเงินเดือน ${formatPeriodMonthThai(periodMonth)} ยังไม่เปิดให้ยื่นคำร้องเนื่องจากยังไม่ได้รับเงินเดือน ระบบจะเปิดให้ยื่นตั้งแต่วันที่ ${openDateThai} เป็นต้นไป`
+                },
+                { status: 400 }
+            );
+        }
+
         let rawItems: MissingCheckinDayItem[] = [];
         if (Array.isArray(body.items) && body.items.length > 0) {
             rawItems = body.items.map((it: any) => ({
@@ -504,6 +601,31 @@ export async function PUT(request: Request) {
                     error: `กรุณากรอกวันที่ เวลาเข้า-ออก และรายละเอียดงานให้ครบถ้วน (รายการที่ ${i + 1})`
                 }, { status: 400 });
             }
+            const itemPeriod = getPayrollPeriodForWorkDate(it.work_date);
+            if (!itemPeriod || !isPeriodMonthOpen(itemPeriod)) {
+                const openDateThai = itemPeriod ? formatDateDMYThai(getPeriodOpenDateISO(itemPeriod)) : "1 ของเดือนถัดไป";
+                return NextResponse.json({
+                    ok: false,
+                    error: `วันที่ ${formatDateDMYThai(it.work_date)} (รายการที่ ${i + 1}) อยู่ในรอบเงินเดือน ${formatPeriodMonthThai(itemPeriod)} ซึ่งยังไม่ได้รับเงินเดือน ระบบจะเปิดให้ยื่นตั้งแต่วันที่ ${openDateThai} เป็นต้นไป`
+                }, { status: 400 });
+            }
+        }
+
+        // Prevent duplicate non-rejected submission if employee changed period_month during edit
+        const otherRows = await prisma.$queryRawUnsafe<any[]>(
+            `SELECT * FROM "missing_checkin_reports" WHERE "emp_id" = $1 AND "id" <> $2 ORDER BY "created_at" DESC`,
+            user.emp_id,
+            id
+        );
+        const duplicateOther = (otherRows || []).find(r => {
+            if (r.status === "rejected") return false;
+            return derivePeriodMonthFromRow(r) === periodMonth;
+        });
+        if (duplicateOther) {
+            return NextResponse.json({
+                ok: false,
+                error: `คุณมีเอกสารของรอบเดือน ${formatPeriodMonthThai(periodMonth)} อยู่แล้ว (เลขที่ ${duplicateOther.doc_no}) — กำหนดให้ 1 คนแจ้งรวมรายการได้ 1 ครั้งต่อเดือน กรุณาแก้ไขรวมรายการไว้ในเอกสาร ${duplicateOther.doc_no}`
+            }, { status: 400 });
         }
 
         const rawDeducted = body.deducted_amount;
@@ -646,7 +768,7 @@ export async function DELETE(request: Request) {
             return NextResponse.json({ ok: false, error: "ไม่พบรายการเอกสารที่ต้องการลบ" }, { status: 404 });
         }
 
-        if (existing.status !== "pending_supervisor") {
+        if (existing.status !== "pending_supervisor" && existing.status !== "returned") {
             return NextResponse.json({ ok: false, error: "ไม่สามารถลบได้ เนื่องจากเอกสารได้รับการพิจารณาไปแล้ว" }, { status: 400 });
         }
 

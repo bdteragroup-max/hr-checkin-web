@@ -24,7 +24,8 @@ import {
     ChevronDownIcon,
     ChevronLeftIcon,
     ChevronRightIcon,
-    CheckIcon
+    CheckIcon,
+    LockClosedIcon
 } from "@heroicons/react/24/outline";
 
 function CustomSelect({
@@ -160,19 +161,26 @@ function CustomSelect({
 
 function ThaiMonthPicker({
     value,
+    latestOpenPeriodMonth,
     onChange
 }: {
     value: string; // YYYY-MM
+    latestOpenPeriodMonth: string; // YYYY-MM
     onChange: (val: string) => void;
 }) {
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
 
-    const [curY, curM] = (value && value.includes("-"))
+    const [curY] = (value && value.includes("-"))
         ? value.split("-").map(Number)
         : [new Date().getFullYear(), new Date().getMonth() + 1];
 
-    const [viewYear, setViewYear] = useState<number>(curY || new Date().getFullYear());
+    const [maxOpenY] = (latestOpenPeriodMonth && latestOpenPeriodMonth.includes("-"))
+        ? latestOpenPeriodMonth.split("-").map(Number)
+        : [new Date().getFullYear(), new Date().getMonth() + 1];
+
+    const [viewYear, setViewYear] = useState<number>(curY || maxOpenY);
+    const isSelectedOpen = isPeriodMonthOpenClient(value, latestOpenPeriodMonth);
 
     useEffect(() => {
         if (curY) setViewYear(curY);
@@ -200,8 +208,12 @@ function ThaiMonthPicker({
                     height: 48,
                     padding: "0 14px",
                     borderRadius: "var(--radius-sm)",
-                    border: open ? "1.5px solid var(--red)" : "1.5px solid var(--gray-300)",
-                    background: "#fff",
+                    border: !isSelectedOpen
+                        ? "1.5px solid #f97316"
+                        : open
+                            ? "1.5px solid var(--red)"
+                            : "1.5px solid var(--gray-300)",
+                    background: !isSelectedOpen ? "#fff7ed" : "#fff",
                     color: "#1e293b",
                     fontWeight: 800,
                     fontSize: 15,
@@ -216,8 +228,26 @@ function ThaiMonthPicker({
                 }}
             >
                 <span style={{ display: "flex", alignItems: "center", gap: 8, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    <CalendarIcon width={17} style={{ color: "var(--red)", flexShrink: 0 }} />
+                    {isSelectedOpen ? (
+                        <CalendarIcon width={17} style={{ color: "var(--red)", flexShrink: 0 }} />
+                    ) : (
+                        <LockClosedIcon width={17} style={{ color: "#ea580c", flexShrink: 0 }} />
+                    )}
                     <span>{formatPeriodMonthThai(value)}</span>
+                    {!isSelectedOpen && (
+                        <span style={{
+                            fontSize: 10.5,
+                            fontWeight: 800,
+                            background: "#ffedd5",
+                            color: "#c2410c",
+                            border: "1px solid #fdba74",
+                            padding: "2px 6px",
+                            borderRadius: 6,
+                            flexShrink: 0
+                        }}>
+                            ปิดรอบ
+                        </span>
+                    )}
                 </span>
                 <ChevronDownIcon
                     width={16}
@@ -237,7 +267,7 @@ function ThaiMonthPicker({
                         position: "absolute",
                         top: "calc(100% + 8px)",
                         right: 0,
-                        width: "min(300px, 88vw)",
+                        width: "min(316px, 90vw)",
                         background: "#fff",
                         border: "1.5px solid #e2e8f0",
                         borderRadius: 16,
@@ -282,17 +312,19 @@ function ThaiMonthPicker({
                         <button
                             type="button"
                             onClick={() => setViewYear(y => y + 1)}
+                            disabled={viewYear > maxOpenY}
                             style={{
                                 width: 32,
                                 height: 32,
                                 borderRadius: 8,
                                 border: "1px solid #e2e8f0",
                                 background: "#f8fafc",
-                                color: "#334155",
+                                color: viewYear > maxOpenY ? "#cbd5e1" : "#334155",
                                 display: "flex",
                                 alignItems: "center",
                                 justifyContent: "center",
-                                cursor: "pointer"
+                                cursor: viewYear > maxOpenY ? "not-allowed" : "pointer",
+                                opacity: viewYear > maxOpenY ? 0.55 : 1
                             }}
                             title="ปีถัดไป"
                         >
@@ -312,32 +344,81 @@ function ThaiMonthPicker({
                             const mNum = idx + 1;
                             const candidateVal = `${viewYear}-${String(mNum).padStart(2, "0")}`;
                             const isSelected = candidateVal === value;
+                            const isMonthOpen = isPeriodMonthOpenClient(candidateVal, latestOpenPeriodMonth);
+                            const openDateThai = formatDateDMY(getPeriodOpenDateISO(candidateVal));
                             return (
                                 <button
                                     key={mNum}
                                     type="button"
+                                    disabled={!isMonthOpen}
+                                    title={
+                                        isMonthOpen
+                                            ? `เลือกรอบเดือน ${mName} ${viewYear + 543}`
+                                            : `ยังไม่เปิดให้ยื่น (เปิดวันที่ ${openDateThai})`
+                                    }
                                     onClick={() => {
+                                        if (!isMonthOpen) return;
                                         onChange(candidateVal);
                                         setOpen(false);
                                     }}
                                     style={{
-                                        padding: "9px 6px",
+                                        padding: isMonthOpen ? "9px 6px" : "6px 4px",
                                         borderRadius: 9,
-                                        border: isSelected ? "1.5px solid var(--red)" : "1px solid #f1f5f9",
-                                        background: isSelected ? "linear-gradient(135deg, var(--red), var(--red-dark))" : "#f8fafc",
-                                        color: isSelected ? "#fff" : "#334155",
+                                        border: !isMonthOpen
+                                            ? "1px dashed #cbd5e1"
+                                            : isSelected
+                                                ? "1.5px solid var(--red)"
+                                                : "1px solid #f1f5f9",
+                                        background: !isMonthOpen
+                                            ? "#f1f5f9"
+                                            : isSelected
+                                                ? "linear-gradient(135deg, var(--red), var(--red-dark))"
+                                                : "#f8fafc",
+                                        color: !isMonthOpen
+                                            ? "#94a3b8"
+                                            : isSelected
+                                                ? "#fff"
+                                                : "#334155",
                                         fontWeight: isSelected ? 800 : 600,
                                         fontSize: 12.5,
-                                        cursor: "pointer",
+                                        cursor: isMonthOpen ? "pointer" : "not-allowed",
                                         textAlign: "center",
                                         transition: "all 0.15s",
-                                        boxShadow: isSelected ? "0 3px 10px rgba(217, 48, 37, 0.25)" : "none"
+                                        boxShadow: isSelected && isMonthOpen ? "0 3px 10px rgba(217, 48, 37, 0.25)" : "none",
+                                        display: "flex",
+                                        flexDirection: "column",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        gap: 2
                                     }}
                                 >
-                                    {mName}
+                                    <span>{mName}</span>
+                                    {!isMonthOpen && (
+                                        <span style={{ fontSize: 9.5, fontWeight: 700, color: "#94a3b8", display: "inline-flex", alignItems: "center", gap: 2 }}>
+                                            <LockClosedIcon width={10} strokeWidth={2.5} />
+                                            {getPeriodOpenShortHint(candidateVal)}
+                                        </span>
+                                    )}
                                 </button>
                             );
                         })}
+                    </div>
+
+                    <div
+                        style={{
+                            marginTop: 10,
+                            paddingTop: 9,
+                            borderTop: "1px solid #f1f5f9",
+                            fontSize: 11,
+                            color: "#64748b",
+                            lineHeight: 1.45,
+                            display: "flex",
+                            alignItems: "flex-start",
+                            gap: 5
+                        }}
+                    >
+                        <LockClosedIcon width={13} style={{ color: "#ea580c", flexShrink: 0, marginTop: 1 }} />
+                        <span>รอบที่ยังไม่ได้รับเงินเดือนจะเปิดให้เลือกตั้งแต่วันที่ 1 ของเดือนถัดไป</span>
                     </div>
                 </div>
             )}
@@ -358,6 +439,69 @@ const THAI_MONTHS = [
     "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
     "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"
 ];
+
+const THAI_MONTHS_SHORT = [
+    "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
+    "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."
+];
+
+function getLatestOpenPeriodMonthClient(d = new Date()): string {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Bangkok",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+    }).formatToParts(d);
+    const year = Number(parts.find(p => p.type === "year")?.value || d.getFullYear());
+    const month = Number(parts.find(p => p.type === "month")?.value || d.getMonth() + 1);
+    let openY = year;
+    let openM = month - 1;
+    if (openM <= 0) {
+        openM = 12;
+        openY -= 1;
+    }
+    return `${openY}-${String(openM).padStart(2, "0")}`;
+}
+
+function getPeriodOpenDateISO(periodMonth: string): string {
+    const [y, m] = String(periodMonth || "").split("-").map(Number);
+    if (!y || !m) return "";
+    let nextY = y;
+    let nextM = m + 1;
+    if (nextM > 12) {
+        nextM = 1;
+        nextY += 1;
+    }
+    return `${nextY}-${String(nextM).padStart(2, "0")}-01`;
+}
+
+function getPeriodOpenShortHint(periodMonth: string): string {
+    const [, m] = String(periodMonth || "").split("-").map(Number);
+    if (!m) return "ยังไม่เปิด";
+    let nextM = m + 1;
+    if (nextM > 12) nextM = 1;
+    return `เปิด 1 ${THAI_MONTHS_SHORT[nextM - 1]}`;
+}
+
+function isPeriodMonthOpenClient(periodMonth: string, latestOpenPeriodMonth: string): boolean {
+    if (!periodMonth || !/^\d{4}-\d{2}$/.test(periodMonth)) return false;
+    return periodMonth <= latestOpenPeriodMonth;
+}
+
+function getPayrollPeriodForWorkDateClient(workDateStr: string): string {
+    const clean = String(workDateStr || "").trim().slice(0, 10);
+    const parts = clean.split("-").map(Number);
+    if (parts.length !== 3 || parts.some(n => !Number.isFinite(n))) return "";
+    let [year, month, day] = parts;
+    if (day > 25) {
+        month += 1;
+        if (month > 12) {
+            month = 1;
+            year += 1;
+        }
+    }
+    return `${year}-${String(month).padStart(2, "0")}`;
+}
 
 function formatPeriodMonthThai(periodMonth: string): string {
     if (!periodMonth || !periodMonth.includes("-")) return periodMonth || "-";
@@ -409,7 +553,7 @@ const THAI_MONTH_OPTIONS = generateThaiMonthOptions();
 
 function createEmptyDayItem(): DayItemDraft {
     return {
-        workDate: format(new Date(), "yyyy-MM-dd"),
+        workDate: "",
         inHour: "08",
         inMin: "00",
         outHour: "17",
@@ -421,8 +565,8 @@ function createEmptyDayItem(): DayItemDraft {
 export default function MissingCheckinReportPage() {
     const queryClient = useQueryClient();
 
-    const defaultDocPrefix = `MCR-${format(new Date(), "yyyyMM")}-0001`;
-    const defaultMonthStr = format(new Date(), "yyyy-MM");
+    const defaultMonthStr = getLatestOpenPeriodMonthClient();
+    const defaultDocPrefix = `MCR-${defaultMonthStr.replace("-", "")}-0001`;
 
     const DRAFT_STORAGE_KEY = "missing_checkin_draft_v1";
 
@@ -458,6 +602,7 @@ export default function MissingCheckinReportPage() {
     const history = data?.list || [];
     const nextDocNo = data?.next_doc_no || defaultDocPrefix;
     const apiDefaultPeriodMonth = data?.default_period_month || defaultMonthStr;
+    const latestOpenPeriodMonth = data?.latest_open_period_month || apiDefaultPeriodMonth || defaultMonthStr;
     const employeeInfo = data?.employee || null;
 
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -486,7 +631,11 @@ export default function MissingCheckinReportPage() {
             if (raw) {
                 window.sessionStorage.removeItem(DRAFT_STORAGE_KEY);
                 const parsed = JSON.parse(raw);
-                if (parsed?.periodMonth) setPeriodMonth(parsed.periodMonth);
+                if (parsed?.periodMonth && isPeriodMonthOpenClient(parsed.periodMonth, defaultMonthStr)) {
+                    setPeriodMonth(parsed.periodMonth);
+                } else {
+                    setPeriodMonth(defaultMonthStr);
+                }
                 if (typeof parsed?.deductedAmount === "string") setDeductedAmount(parsed.deductedAmount);
                 if (Array.isArray(parsed?.dayItems) && parsed.dayItems.length > 0) {
                     setDayItems(parsed.dayItems);
@@ -526,6 +675,8 @@ export default function MissingCheckinReportPage() {
     const existingReportForMonth = history.find(
         (h: any) => h.period_month === periodMonth && h.status !== "rejected"
     );
+    const isCurrentPeriodOpen = isPeriodMonthOpenClient(periodMonth, latestOpenPeriodMonth);
+    const maxAllowedWorkDate = `${latestOpenPeriodMonth}-25`;
 
     function addDayItem() {
         setDayItems(prev => [...prev, createEmptyDayItem()]);
@@ -756,6 +907,14 @@ export default function MissingCheckinReportPage() {
             return setMsg({ text: "กรุณาเลือกรอบเดือนที่ต้องการแจ้งรายงาน", type: "bad" });
         }
 
+        if (!isPeriodMonthOpenClient(periodMonth, latestOpenPeriodMonth)) {
+            const openDateThai = formatDateDMY(getPeriodOpenDateISO(periodMonth));
+            return setMsg({
+                text: `รอบเงินเดือน ${formatPeriodMonthThai(periodMonth)} ยังไม่เปิดให้ยื่นคำร้องเนื่องจากยังไม่ได้รับเงินเดือน ระบบจะเปิดให้ยื่นตั้งแต่วันที่ ${openDateThai} เป็นต้นไป`,
+                type: "bad"
+            });
+        }
+
         const parsedDeducted = Number(String(deductedAmount || "").replace(/,/g, "").trim());
         if (!deductedAmount.trim() || !Number.isFinite(parsedDeducted) || parsedDeducted <= 0) {
             return setMsg({ text: "กรุณาระบุยอดเงินที่ถูกหักไป (บาท) ให้ถูกต้อง", type: "bad" });
@@ -775,6 +934,14 @@ export default function MissingCheckinReportPage() {
             const it = dayItems[i];
             if (!it.workDate) {
                 return setMsg({ text: `กรุณาระบุวันที่ไม่ได้ลงเวลาทำงาน (รายการที่ ${i + 1})`, type: "bad" });
+            }
+            const itemPeriod = getPayrollPeriodForWorkDateClient(it.workDate);
+            if (!itemPeriod || !isPeriodMonthOpenClient(itemPeriod, latestOpenPeriodMonth)) {
+                const openDateThai = itemPeriod ? formatDateDMY(getPeriodOpenDateISO(itemPeriod)) : "1 ของเดือนถัดไป";
+                return setMsg({
+                    text: `วันที่ ${formatDateDMY(it.workDate)} (รายการที่ ${i + 1}) อยู่ในรอบเงินเดือน ${formatPeriodMonthThai(itemPeriod)} ซึ่งยังไม่ได้รับเงินเดือน ระบบจะเปิดให้ยื่นตั้งแต่วันที่ ${openDateThai} เป็นต้นไป`,
+                    type: "bad"
+                });
             }
             if (!it.workDetails.trim()) {
                 return setMsg({ text: `กรุณาระบุรายละเอียดงานที่ทำ (รายการที่ ${i + 1})`, type: "bad" });
@@ -944,7 +1111,12 @@ export default function MissingCheckinReportPage() {
                 }}>
                     <CalendarIcon width={20} style={{ color: "#2563eb", flexShrink: 0, marginTop: 1 }} />
                     <div>
-                        <b>เงื่อนไขการส่งเอกสาร (รอบสรุปทุกวันที่ 25 ของเดือน):</b> พนักงาน 1 คน ส่งเอกสารสรุปรวม <b>1 ครั้งต่อเดือน</b> โดยสามารถกดปุ่ม <b>&ldquo;+ เพิ่มวันที่ไม่ได้ลงเวลา&rdquo;</b> เพื่อรวมทุกวันที่ลงเวลาไม่ครบในเดือนนั้นไว้ในเอกสารใบเดียวได้ทันที
+                        <div>
+                            <b>เงื่อนไขการส่งเอกสาร (รอบสรุปทุกวันที่ 25 ของเดือน):</b> พนักงาน 1 คน ส่งเอกสารสรุปรวม <b>1 ครั้งต่อเดือน</b> โดยสามารถกดปุ่ม <b>&ldquo;+ เพิ่มวันที่ไม่ได้ลงเวลา&rdquo;</b> เพื่อรวมทุกวันที่ลงเวลาไม่ครบในเดือนนั้นไว้ในเอกสารใบเดียวได้ทันที
+                        </div>
+                        <div style={{ marginTop: 4, color: "#1d4ed8", fontWeight: 700 }}>
+                            • รอบเงินเดือนที่ยังไม่ได้รับเงินเดือนจะปิดรับคำร้องชั่วคราว และจะเปิดให้ยื่นตั้งแต่วันที่ 1 ของเดือนถัดไป (เช่น รอบเดือนธันวาคม เปิดให้ยื่นตั้งแต่วันที่ 01/01/2570 เป็นต้นไป)
+                        </div>
                     </div>
                 </div>
 
@@ -973,13 +1145,26 @@ export default function MissingCheckinReportPage() {
                                 }}
                             >
                                 <div style={{ flex: 1, minWidth: 220 }}>
-                                    <div style={{ fontSize: 14, fontWeight: 800, color: "#c2410c", display: "flex", alignItems: "center", gap: 6 }}>
+                                    <div style={{ fontSize: 14, fontWeight: 800, color: "#c2410c", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                                         <ExclamationTriangleIcon width={18} style={{ flexShrink: 0 }} />
-                                        <span>คำร้องเลขที่ {ret.doc_no} ถูกส่งตีกลับให้แก้ไข (ข้อมูลไม่ครบ)</span>
+                                        <span>คำร้องเลขที่ {ret.doc_no} ถูกส่งคืน / ตีกลับให้แก้ไข</span>
+                                        {ret.period_month && !isPeriodMonthOpenClient(ret.period_month, latestOpenPeriodMonth) && (
+                                            <span style={{
+                                                fontSize: 11,
+                                                fontWeight: 800,
+                                                background: "#ffedd5",
+                                                color: "#9a3412",
+                                                border: "1px solid #fdba74",
+                                                padding: "2px 8px",
+                                                borderRadius: 999
+                                            }}>
+                                                รอบ {formatPeriodMonthThai(ret.period_month)} เปิดให้ยื่น {formatDateDMY(getPeriodOpenDateISO(ret.period_month))}
+                                            </span>
+                                        )}
                                     </div>
                                     {ret.hr_remark && (
                                         <div style={{ fontSize: 13, color: "#9a3412", marginTop: 4, fontWeight: 600 }}>
-                                            สิ่งที่ต้องแก้ไข (แจ้งจาก HR): {ret.hr_remark}
+                                            เหตุผลที่ส่งคืน / แจ้งจาก HR: {ret.hr_remark}
                                         </div>
                                     )}
                                 </div>
@@ -1131,10 +1316,12 @@ export default function MissingCheckinReportPage() {
                                 </label>
                                 <ThaiMonthPicker
                                     value={periodMonth}
+                                    latestOpenPeriodMonth={latestOpenPeriodMonth}
                                     onChange={val => setPeriodMonth(val)}
                                 />
-                                <div style={{ fontSize: 12, color: "#2563eb", fontWeight: 600, minHeight: 18 }}>
+                                <div style={{ fontSize: 12, color: isCurrentPeriodOpen ? "#2563eb" : "#c2410c", fontWeight: 600, minHeight: 18 }}>
                                     {getPeriodDateRangeLabel(periodMonth)}
+                                    {!isCurrentPeriodOpen && ` (เปิดให้ยื่น ${formatDateDMY(getPeriodOpenDateISO(periodMonth))})`}
                                 </div>
                             </div>
                         </div>
@@ -1214,6 +1401,35 @@ export default function MissingCheckinReportPage() {
                                 ระบุยอดเงินรวมที่ถูกหักจากสลิปเงินเดือนของงวดก่อนหน้า
                             </div>
                         </div>
+
+                        {!isCurrentPeriodOpen && (
+                            <div
+                                style={{
+                                    background: "#fff7ed",
+                                    border: "1.5px solid #fb923c",
+                                    borderRadius: 10,
+                                    padding: "13px 16px",
+                                    color: "#9a3412",
+                                    fontSize: 13,
+                                    display: "flex",
+                                    alignItems: "flex-start",
+                                    gap: 10,
+                                    lineHeight: 1.55
+                                }}
+                            >
+                                <LockClosedIcon width={20} strokeWidth={2.2} style={{ color: "#ea580c", flexShrink: 0, marginTop: 1 }} />
+                                <div>
+                                    <div style={{ fontWeight: 800, color: "#c2410c" }}>
+                                        รอบเงินเดือน {formatPeriodMonthThai(periodMonth)} ({getPeriodDateRangeLabel(periodMonth)}) ยังไม่เปิดให้ยื่นคำร้อง
+                                    </div>
+                                    <div style={{ marginTop: 3, fontWeight: 600 }}>
+                                        เนื่องจากยังไม่ได้รับเงินเดือนของงวดนี้ ระบบจะเปิดให้ยื่นและส่งคำร้องรอบ {formatPeriodMonthThai(periodMonth)} ได้ตั้งแต่วันที่{" "}
+                                        <b>{formatDateDMY(getPeriodOpenDateISO(periodMonth))}</b> เป็นต้นไป
+                                        {" "}(หากวันทำงานจริงเป็นของงวด <b>{formatPeriodMonthThai(latestOpenPeriodMonth)}</b> กรุณาเปลี่ยนช่อง &ldquo;ประจำรอบเดือน&rdquo; ด้านบนเป็น {formatPeriodMonthThai(latestOpenPeriodMonth)})
+                                    </div>
+                                </div>
+                            </div>
+                        )}
 
                         {/* Warning if already submitted for this month */}
                         {!editingReport && existingReportForMonth && (
@@ -1354,13 +1570,14 @@ export default function MissingCheckinReportPage() {
                                                 boxSizing: "border-box"
                                             }}
                                         >
-                                            <span style={{ fontWeight: 700, fontSize: 15, color: "#1e293b" }}>
+                                            <span style={{ fontWeight: 700, fontSize: 15, color: item.workDate ? "#1e293b" : "#94a3b8" }}>
                                                 {formatDateDMY(item.workDate)}
                                             </span>
                                             <CalendarIcon width={19} style={{ color: "#64748b", pointerEvents: "none" }} />
                                             <input
                                                 type="date"
                                                 value={item.workDate}
+                                                max={maxAllowedWorkDate}
                                                 onChange={e => updateDayItem(idx, { workDate: e.target.value })}
                                                 onClick={e => {
                                                     try {
@@ -1380,6 +1597,22 @@ export default function MissingCheckinReportPage() {
                                                 }}
                                             />
                                         </div>
+                                        {(() => {
+                                            const itemCycle = item.workDate ? getPayrollPeriodForWorkDateClient(item.workDate) : "";
+                                            const itemOpen = itemCycle ? isPeriodMonthOpenClient(itemCycle, latestOpenPeriodMonth) : true;
+                                            if (!itemOpen && itemCycle) {
+                                                return (
+                                                    <div style={{ fontSize: 12, fontWeight: 700, color: "#dc2626" }}>
+                                                        วันที่นี้อยู่ในรอบเงินเดือน {formatPeriodMonthThai(itemCycle)} (ยังไม่ได้รับเงินเดือน — เปิดให้ยื่นวันที่ {formatDateDMY(getPeriodOpenDateISO(itemCycle))})
+                                                    </div>
+                                                );
+                                            }
+                                            return (
+                                                <div style={{ fontSize: 11.5, color: "var(--text3)" }}>
+                                                    ยื่นได้เฉพาะวันที่ทำงานถึงวันที่ {formatDateDMY(maxAllowedWorkDate)} (งวด {formatPeriodMonthThai(latestOpenPeriodMonth)})
+                                                </div>
+                                            );
+                                        })()}
                                     </div>
 
                                     {/* เวลาเข้า-ออกงาน (สมมาตร 24 ชม. — Custom Dropdown) */}
@@ -1635,10 +1868,12 @@ export default function MissingCheckinReportPage() {
                             type="submit"
                             className={styles.btnPrimary}
                             style={{ marginTop: 10, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
-                            disabled={isSubmitting || (!editingReport && Boolean(existingReportForMonth))}
+                            disabled={isSubmitting || !isCurrentPeriodOpen || (!editingReport && Boolean(existingReportForMonth))}
                         >
                             {isSubmitting ? (
                                 <><ArrowPathIcon width={18} className="animate-spin" /> กำลังบันทึกข้อมูล...</>
+                            ) : !isCurrentPeriodOpen ? (
+                                <><LockClosedIcon width={17} /> รอบ {formatPeriodMonthThai(periodMonth)} เปิดให้ยื่นวันที่ {formatDateDMY(getPeriodOpenDateISO(periodMonth))}</>
                             ) : editingReport ? (
                                 editingReport.status === "returned"
                                     ? `บันทึกการแก้ไขและส่งคำร้องให้ตรวจสอบใหม่ (รวม ${dayItems.length} วัน)`
@@ -1730,7 +1965,7 @@ export default function MissingCheckinReportPage() {
                                                 {h.status === "pending_supervisor" ? <><UserGroupIcon width={14} /> รอหัวหน้างานอนุมัติ</> :
                                                  h.status === "pending_hr" ? <><ShieldCheckIcon width={14} /> หัวหน้าอนุมัติแล้ว (ส่งต่อ HR)</> :
                                                  h.status === "approved" ? <><CheckCircleIcon width={14} /> HR อนุมัติแล้ว</> :
-                                                 h.status === "returned" ? <><ExclamationTriangleIcon width={14} /> ส่งตีกลับให้แก้ไข (ข้อมูลไม่ครบ)</> :
+                                                 h.status === "returned" ? <><ExclamationTriangleIcon width={14} /> ส่งคืน / ตีกลับให้แก้ไข</> :
                                                  <><XCircleIcon width={14} /> ไม่อนุมัติ</>}
                                             </div>
                                         </div>
@@ -1797,25 +2032,46 @@ export default function MissingCheckinReportPage() {
                                             </div>
 
                                             {h.status === "returned" && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => startEdit(h)}
-                                                    style={{
-                                                        display: "inline-flex",
-                                                        alignItems: "center",
-                                                        gap: 5,
-                                                        padding: "6px 14px",
-                                                        borderRadius: 7,
-                                                        fontSize: 12.5,
-                                                        fontWeight: 700,
-                                                        background: "#ea580c",
-                                                        color: "#ffffff",
-                                                        border: "none",
-                                                        cursor: "pointer"
-                                                    }}
-                                                >
-                                                    <PencilSquareIcon width={14} /> แก้ไขและส่งคำร้องใหม่
-                                                </button>
+                                                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => startEdit(h)}
+                                                        style={{
+                                                            display: "inline-flex",
+                                                            alignItems: "center",
+                                                            gap: 5,
+                                                            padding: "6px 14px",
+                                                            borderRadius: 7,
+                                                            fontSize: 12.5,
+                                                            fontWeight: 700,
+                                                            background: "#ea580c",
+                                                            color: "#ffffff",
+                                                            border: "none",
+                                                            cursor: "pointer"
+                                                        }}
+                                                    >
+                                                        <PencilSquareIcon width={14} /> แก้ไขและส่งคำร้องใหม่
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => confirmDelete(h.id, h.doc_no)}
+                                                        style={{
+                                                            display: "inline-flex",
+                                                            alignItems: "center",
+                                                            gap: 4,
+                                                            padding: "6px 12px",
+                                                            borderRadius: 7,
+                                                            fontSize: 12,
+                                                            fontWeight: 700,
+                                                            background: "#fef2f2",
+                                                            color: "#dc2626",
+                                                            border: "1px solid #fecaca",
+                                                            cursor: "pointer"
+                                                        }}
+                                                    >
+                                                        <TrashIcon width={14} /> ลบ
+                                                    </button>
+                                                </div>
                                             )}
 
                                             {h.status === "pending_supervisor" && (
