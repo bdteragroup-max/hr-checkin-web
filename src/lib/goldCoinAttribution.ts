@@ -267,61 +267,7 @@ function classifyGoldEarningLedger(
         };
     }
 
-    // 5. Received via Peer Transfer
-    if (txType === "TRANSFER") {
-        if (desc.includes("[ที่มาเดิม: [การขาย]")) {
-            return {
-                category: "SALES",
-                category_label: "การขาย (รับโอน)",
-                activity_name: "รับโอนเหรียญทอง (ที่มาจากการขาย)",
-                summary: desc,
-                quotation_number: desc.match(/QT[\w.-]+/i)?.[0] || null,
-                job_number: desc.match(/JB\d{2}-\d+/i)?.[0] || null,
-                customer_name: null,
-                deal_role: null,
-                deal_value: null,
-            };
-        }
-        if (desc.includes("[ที่มาเดิม: [แลกจากเหรียญเงิน]")) {
-            return {
-                category: "EXCHANGE",
-                category_label: "แลกจากเหรียญเงิน (รับโอน)",
-                activity_name: "รับโอนเหรียญทอง (ที่มาจากแลกเหรียญเงิน)",
-                summary: desc,
-                quotation_number: null,
-                job_number: null,
-                customer_name: null,
-                deal_role: null,
-                deal_value: null,
-            };
-        }
-        if (desc.includes("[ที่มาเดิม: [มอบพิเศษ")) {
-            return {
-                category: "MANUAL",
-                category_label: "มอบพิเศษ (รับโอน)",
-                activity_name: "รับโอนเหรียญทอง (ที่มาจากมอบพิเศษ)",
-                summary: desc,
-                quotation_number: null,
-                job_number: null,
-                customer_name: null,
-                deal_role: null,
-                deal_value: null,
-            };
-        }
-        return {
-            category: "ACTIVITY",
-            category_label: "รับโอนจากพนักงาน",
-            activity_name: "รับโอนเหรียญทอง",
-            summary: desc || "รับโอนเหรียญทองจากเพื่อนร่วมงาน",
-            quotation_number: null,
-            job_number: null,
-            customer_name: null,
-            deal_role: null,
-            deal_value: null,
-        };
-    }
-
-    // 6. Manual Award
+    // 5. Manual Award
     if (txType === "MANUAL_AWARD") {
         return {
             category: "MANUAL",
@@ -484,18 +430,14 @@ export async function computeGoldAttributionForEmployees(
             }
         }
 
-        // 2. Apply non-REDEEM deductions (e.g. reclaim_deal_closed:<dealId>:<role>, RECLAIM_INACTIVE, or outgoing TRANSFER)
-        const unmatchedDeductions: { amount: number; reason: string }[] = [];
+        // 2. Apply non-REDEEM deductions (e.g. reclaim_deal_closed:<dealId>:<role> or RECLAIM_INACTIVE)
+        let extraUnmatchedDeductions = 0;
         for (const l of empLedgers) {
             const txType = String(l.transaction_type || "").toUpperCase();
             if (l.amount < 0 && txType !== "REDEEM") {
                 const deductAmt = Math.abs(l.amount);
                 const parsed = parseDealKey(l.source_key);
                 const matchedLot = parsed?.dealId ? dealKeyToLot.get(`${parsed.dealId}:${parsed.role}`) : undefined;
-                const defaultReason =
-                    txType === "TRANSFER"
-                        ? (l.description || "โอนเหรียญทองให้เพื่อนร่วมงาน")
-                        : (l.description || "หักปรับปรุงยอดเหรียญ");
 
                 if (matchedLot && matchedLot.net_valid_coins > 0) {
                     const take = Math.min(deductAmt, matchedLot.net_valid_coins);
@@ -504,25 +446,24 @@ export async function computeGoldAttributionForEmployees(
                     matchedLot.remaining_coins -= take;
                     matchedLot.reclaim_reason = l.description || "ถูกดึงเหรียญคืน";
                     const leftover = deductAmt - take;
-                    if (leftover > 0) unmatchedDeductions.push({ amount: leftover, reason: defaultReason });
+                    if (leftover > 0) extraUnmatchedDeductions += leftover;
                 } else {
-                    unmatchedDeductions.push({ amount: deductAmt, reason: defaultReason });
+                    extraUnmatchedDeductions += deductAmt;
                 }
             }
         }
 
-        // Apply any generic unmatched deductions (including outgoing Gold transfers) against oldest remaining lots (FIFO)
-        for (const ded of unmatchedDeductions) {
-            let rem = ded.amount;
+        // Apply any generic unmatched deductions against oldest remaining lots
+        if (extraUnmatchedDeductions > 0) {
             for (const lot of lots) {
-                if (rem <= 0) break;
+                if (extraUnmatchedDeductions <= 0) break;
                 if (lot.remaining_coins <= 0) continue;
-                const take = Math.min(rem, lot.remaining_coins);
+                const take = Math.min(extraUnmatchedDeductions, lot.remaining_coins);
                 lot.reclaimed_coins += take;
                 lot.net_valid_coins -= take;
                 lot.remaining_coins -= take;
-                lot.reclaim_reason = lot.reclaim_reason ? `${lot.reclaim_reason}; ${ded.reason}` : ded.reason;
-                rem -= take;
+                if (!lot.reclaim_reason) lot.reclaim_reason = "หักปรับปรุงยอดเหรียญ";
+                extraUnmatchedDeductions -= take;
             }
         }
 
