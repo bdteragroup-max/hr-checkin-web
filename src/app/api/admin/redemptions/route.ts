@@ -2,6 +2,17 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin, requireAdminOrSupervisor } from "@/lib/adminAuth";
 import { cookies } from "next/headers";
+import { computeGoldAttributionForEmployees } from "@/lib/goldCoinAttribution";
+
+function hasGoldCost(r: any): boolean {
+    if (Array.isArray(r.costs) && r.costs.length > 0) {
+        return r.costs.some((c: any) => String(c?.coin_type || "").toUpperCase() === "GOLD" && Number(c?.amount) > 0);
+    }
+    if (Array.isArray(r.reward?.costs) && r.reward.costs.length > 0) {
+        return r.reward.costs.some((c: any) => String(c?.coin_type || "").toUpperCase() === "GOLD" && Number(c?.amount) > 0);
+    }
+    return String(r.coin_type_id || r.reward?.required_coin_type || "").toUpperCase() === "GOLD";
+}
 
 async function authenticateAdmin() {
     const cookieStore = await cookies();
@@ -40,7 +51,7 @@ export async function GET(request: Request) {
             whereClause.status = "pending";
             orderByClause.redeemed_at = "asc"; // Oldest first
         } else {
-            whereClause.status = { in: ["fulfilled", "rejected"] };
+            whereClause.status = { in: ["fulfilled", "rejected", "cancelled"] };
             orderByClause.redeemed_at = "desc"; // Newest first for history
         }
 
@@ -49,7 +60,7 @@ export async function GET(request: Request) {
             orderBy: orderByClause,
             include: {
                 employee: {
-                    select: { name: true, emp_id: true }
+                    select: { name: true, nickname: true, emp_id: true }
                 },
                 reward: {
                     select: { name: true, required_coins: true, required_coin_type: true, costs: true }
@@ -60,7 +71,32 @@ export async function GET(request: Request) {
             }
         });
 
-        return NextResponse.json({ success: true, redemptions });
+        const goldEmpIds = Array.from(
+            new Set(redemptions.filter(hasGoldCost).map((r) => r.emp_id))
+        );
+        const goldHistoryMap =
+            goldEmpIds.length > 0
+                ? await computeGoldAttributionForEmployees(goldEmpIds)
+                : new Map();
+
+        const enriched = redemptions.map((r) => {
+            const empHistory = goldHistoryMap.get(r.emp_id);
+            const goldAttribution = empHistory?.attributions_by_redemption?.[r.id] || null;
+            const empName =
+                r.employee?.nickname && !r.employee.name.includes(`(${r.employee.nickname})`)
+                    ? `${r.employee.name} (${r.employee.nickname})`
+                    : r.employee?.name || r.emp_id;
+            return {
+                ...r,
+                employee: {
+                    ...r.employee,
+                    name: empName,
+                },
+                gold_attribution: goldAttribution,
+            };
+        });
+
+        return NextResponse.json({ success: true, redemptions: enriched });
     } catch (error: any) {
         console.error("GET Admin Redemptions Error:", error);
         return NextResponse.json({ error: "Failed to fetch redemptions" }, { status: 500 });

@@ -27,6 +27,80 @@ interface Processor {
   name: string;
 }
 
+type GoldSourceCategory = "SALES" | "ACTIVITY" | "EXCHANGE" | "MANUAL";
+
+interface GoldRedemptionSourceItem {
+  ledger_id: number;
+  used_coins: number;
+  lot_coins: number;
+  category: GoldSourceCategory;
+  category_label: string;
+  activity_name: string;
+  summary: string;
+  raw_description: string | null;
+  quotation_number: string | null;
+  job_number: string | null;
+  customer_name: string | null;
+  deal_role: string | null;
+  deal_value: number | null;
+  earned_at: string;
+  was_reclaimed_later?: boolean;
+}
+
+interface GoldRedemptionAttribution {
+  gold_spent: number;
+  is_refunded: boolean;
+  sales_coins: number;
+  activity_coins: number;
+  exchange_coins: number;
+  manual_coins: number;
+  unmatched_coins: number;
+  sources: GoldRedemptionSourceItem[];
+}
+
+interface GoldLotAllocationRecord {
+  redemption_id: number;
+  reward_name: string;
+  redeemed_at: string;
+  status: string;
+  used_coins: number;
+}
+
+interface GoldEarningLotDetail {
+  ledger_id: number;
+  earned_at: string;
+  transaction_type: string;
+  source_key: string | null;
+  raw_description: string | null;
+  category: GoldSourceCategory;
+  category_label: string;
+  activity_name: string;
+  summary: string;
+  quotation_number: string | null;
+  job_number: string | null;
+  customer_name: string | null;
+  deal_role: string | null;
+  deal_value: number | null;
+  original_coins: number;
+  reclaimed_coins: number;
+  reclaim_reason: string | null;
+  net_valid_coins: number;
+  used_coins: number;
+  remaining_coins: number;
+  allocations: GoldLotAllocationRecord[];
+}
+
+interface EmployeeGoldHistoryResult {
+  emp_id: string;
+  employee_name: string;
+  current_balance: number;
+  total_original_earned: number;
+  total_reclaimed: number;
+  total_net_earned: number;
+  total_redeemed_active: number;
+  lots: GoldEarningLotDetail[];
+}
+
 interface Redemption {
   id: number;
   emp_id: string;
@@ -35,13 +109,45 @@ interface Redemption {
   points_spent: number;
   coin_type_id: string | null;
   costs?: CoinCost[] | null;
-  status: "pending" | "fulfilled" | "rejected";
+  status: "pending" | "fulfilled" | "rejected" | "cancelled";
   redeemed_at: string;
   fulfilled_at: string | null;
   cancelled_reason: string | null;
   employee: Employee;
   reward: Reward;
   processor: Processor | null;
+  gold_attribution?: GoldRedemptionAttribution | null;
+}
+
+function formatThaiDateShort(isoStr?: string | null): string {
+  if (!isoStr) return "-";
+  const d = new Date(isoStr);
+  if (isNaN(d.getTime())) return "-";
+  return d.toLocaleDateString("th-TH", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+}
+
+function formatThaiDateTime(isoStr?: string | null): string {
+  if (!isoStr) return "-";
+  const d = new Date(isoStr);
+  if (isNaN(d.getTime())) return "-";
+  return d.toLocaleString("th-TH", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function getCategoryChipClass(category: GoldSourceCategory): string {
+  if (category === "SALES") return styles.catChip_SALES;
+  if (category === "ACTIVITY") return styles.catChip_ACTIVITY;
+  if (category === "EXCHANGE") return styles.catChip_EXCHANGE;
+  return styles.catChip_MANUAL;
 }
 
 function getRedemptionCosts(r: Redemption): CoinCost[] {
@@ -81,6 +187,118 @@ export default function AdminRedemptionsPage() {
   const [rejectId, setRejectId] = useState<number | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [processing, setProcessing] = useState(false);
+
+  // Full Gold History Modal State
+  const [goldHistoryOpen, setGoldHistoryOpen] = useState(false);
+  const [goldHistoryLoading, setGoldHistoryLoading] = useState(false);
+  const [goldHistoryData, setGoldHistoryData] = useState<EmployeeGoldHistoryResult | null>(null);
+  const [goldHistoryEmpLabel, setGoldHistoryEmpLabel] = useState("");
+  const [highlightRedemptionId, setHighlightRedemptionId] = useState<number | null>(null);
+
+  const openGoldHistoryModal = async (empId: string, empName: string, redemptionId?: number) => {
+    setGoldHistoryEmpLabel(`${empName} (${empId})`);
+    setHighlightRedemptionId(redemptionId ?? null);
+    setGoldHistoryData(null);
+    setGoldHistoryOpen(true);
+    setGoldHistoryLoading(true);
+    try {
+      const res = await fetch(`/api/admin/redemptions/gold-history?emp_id=${encodeURIComponent(empId)}`);
+      const json = await res.json();
+      if (json.success && json.history) {
+        setGoldHistoryData(json.history);
+      } else {
+        showAlert(json.error || "ไม่สามารถโหลดประวัติเหรียญทองได้", "error");
+      }
+    } catch {
+      showAlert("เกิดข้อผิดพลาดในการโหลดประวัติเหรียญทอง", "error");
+    } finally {
+      setGoldHistoryLoading(false);
+    }
+  };
+
+  const renderGoldAttributionBlock = (
+    r: Redemption,
+    options?: { showAllSources?: boolean; maxWidth?: string | number }
+  ) => {
+    const ga = r.gold_attribution;
+    if (!ga || ga.gold_spent <= 0) return null;
+
+    const showAll = options?.showAllSources ?? false;
+    const visibleSources = showAll ? ga.sources : ga.sources.slice(0, 3);
+    const hiddenCount = ga.sources.length - visibleSources.length;
+
+    return (
+      <div
+        className={styles.goldAttrBox}
+        style={options?.maxWidth ? { maxWidth: options.maxWidth } : undefined}
+      >
+        <div className={styles.goldAttrHeader}>
+          <span className={styles.goldAttrTitle}>ที่มาเหรียญทอง (FIFO):</span>
+          {ga.is_refunded && (
+            <span className={`${styles.catChip} ${styles.catChipRefunded}`}>
+              คืนเหรียญแล้ว
+            </span>
+          )}
+          {ga.sales_coins > 0 && (
+            <span className={`${styles.catChip} ${styles.catChip_SALES}`}>
+              การขาย {ga.sales_coins} เหรียญ
+            </span>
+          )}
+          {ga.activity_coins > 0 && (
+            <span className={`${styles.catChip} ${styles.catChip_ACTIVITY}`}>
+              กิจกรรม/ผลงาน {ga.activity_coins} เหรียญ
+            </span>
+          )}
+          {ga.exchange_coins > 0 && (
+            <span className={`${styles.catChip} ${styles.catChip_EXCHANGE}`}>
+              แลกจาก Silver {ga.exchange_coins} เหรียญ
+            </span>
+          )}
+          {ga.manual_coins > 0 && (
+            <span className={`${styles.catChip} ${styles.catChip_MANUAL}`}>
+              มอบพิเศษ {ga.manual_coins} เหรียญ
+            </span>
+          )}
+          {ga.unmatched_coins > 0 && (
+            <span className={`${styles.catChip} ${styles.catChipRefunded}`}>
+              ไม่พบที่มา {ga.unmatched_coins} เหรียญ
+            </span>
+          )}
+        </div>
+
+        {visibleSources.length > 0 && (
+          <div className={styles.goldSourceList}>
+            {visibleSources.map((src, sIdx) => (
+              <div key={`${src.ledger_id}-${sIdx}`} className={styles.goldSourceItem}>
+                <div className={styles.goldSourceTopRow}>
+                  <span className={`${styles.catChip} ${getCategoryChipClass(src.category)}`}>
+                    [{src.category_label}] ใช้ {src.used_coins} เหรียญ
+                  </span>
+                  <span className={styles.goldSourceDate}>
+                    ได้รับ {formatThaiDateShort(src.earned_at)}
+                  </span>
+                </div>
+                <div className={styles.goldSourceSummary}>{src.summary}</div>
+              </div>
+            ))}
+            {hiddenCount > 0 && (
+              <div style={{ fontSize: 11.5, color: "#92400e", fontWeight: 600, paddingLeft: 2 }}>
+                + อีก {hiddenCount} รายการ (คลิกดูประวัติทั้งหมดด้านล่าง)
+              </div>
+            )}
+          </div>
+        )}
+
+        <button
+          type="button"
+          className={styles.goldHistoryBtn}
+          onClick={() => openGoldHistoryModal(r.emp_id, r.employee.name, r.id)}
+        >
+          <span>ดูประวัติที่มาเหรียญทองทั้งหมด ({r.employee.name})</span>
+        </button>
+      </div>
+    );
+  };
   const [alertState, setAlertState] = useState<AlertState>({ visible: false, message: "", type: "ok" });
   const showAlert = (message: string, type: "ok" | "error" = "ok") => setAlertState({ visible: true, message, type });
   const hideAlert = () => setAlertState(prev => ({ ...prev, visible: false }));
@@ -360,6 +578,7 @@ export default function AdminRedemptionsPage() {
                             </div>
                           ))}
                         </div>
+                        {renderGoldAttributionBlock(r)}
                       </td>
                       {activeTab === 'pending' ? (
                         <td>
@@ -376,12 +595,13 @@ export default function AdminRedemptionsPage() {
                         <td>
                           {r.status === 'fulfilled' && <span className={`${styles.badge} ${styles.badgeFulfilled}`}>อนุมัติแล้ว</span>}
                           {r.status === 'rejected' && <span className={`${styles.badge} ${styles.badgeRejected}`}>ปฏิเสธแล้ว</span>}
+                          {r.status === 'cancelled' && <span className={`${styles.badge} ${styles.badgeCancelled}`}>ยกเลิกแล้ว</span>}
                           
                           {r.processor && (
                             <div className={styles.processorName}>โดย: {r.processor.name}</div>
                           )}
                           
-                          {r.status === 'rejected' && r.cancelled_reason && (
+                          {(r.status === 'rejected' || r.status === 'cancelled') && r.cancelled_reason && (
                             <div className={styles.cancelReason}>เหตุผล: {r.cancelled_reason}</div>
                           )}
                         </td>
@@ -397,7 +617,7 @@ export default function AdminRedemptionsPage() {
 
       {fulfillModalOpen && (
         <div className={styles.modalOverlay}>
-          <div className={styles.modalContent}>
+          <div className={styles.modalContent} style={{ maxWidth: 560, maxHeight: "88vh", overflowY: "auto" }}>
             <h2 className={styles.modalTitle}>ยืนยันการอนุมัติ</h2>
             {(() => {
               const target = redemptions.find((item) => item.id === fulfillId);
@@ -427,6 +647,7 @@ export default function AdminRedemptionsPage() {
                       </div>
                     ))}
                   </div>
+                  {renderGoldAttributionBlock(target, { showAllSources: true, maxWidth: "100%" })}
                 </div>
               );
             })()}
@@ -519,6 +740,198 @@ export default function AdminRedemptionsPage() {
                 {processing ? "กำลังประมวลผล..." : "ยืนยันการปฏิเสธ"}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {goldHistoryOpen && (
+        <div
+          className={styles.modalOverlay}
+          onClick={() => setGoldHistoryOpen(false)}
+          style={{ zIndex: 1100 }}
+        >
+          <div
+            className={styles.historyModalContent}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+              <div>
+                <h2 className={styles.modalTitle} style={{ fontSize: 20, marginBottom: 4 }}>
+                  ประวัติที่มาเหรียญทอง (Gold Coin) ทั้งหมด
+                </h2>
+                <div style={{ fontSize: 13.5, color: "#475569", fontWeight: 600 }}>
+                  พนักงาน: {goldHistoryData ? `${goldHistoryData.employee_name} (${goldHistoryData.emp_id})` : goldHistoryEmpLabel}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGoldHistoryOpen(false)}
+                style={{
+                  border: "1px solid #e2e8f0",
+                  background: "#f8fafc",
+                  borderRadius: 8,
+                  padding: "6px 12px",
+                  fontSize: 13,
+                  fontWeight: 700,
+                  color: "#475569",
+                  cursor: "pointer",
+                }}
+              >
+                ปิดหน้าต่าง
+              </button>
+            </div>
+
+            {goldHistoryLoading ? (
+              <div className={styles.emptyState}>กำลังดึงประวัติที่มาเหรียญทอง...</div>
+            ) : !goldHistoryData ? (
+              <div className={styles.emptyState}>ไม่พบข้อมูลประวัติเหรียญทอง</div>
+            ) : (
+              <>
+                <div className={styles.historyStatsGrid}>
+                  <div className={styles.historyStatCard}>
+                    <div className={styles.historyStatLabel}>ได้รับสุทธิ (ไม่รวมที่ดึงคืน)</div>
+                    <div className={styles.historyStatVal} style={{ color: "#059669" }}>
+                      {goldHistoryData.total_net_earned} <span style={{ fontSize: 12, fontWeight: 600 }}>เหรียญ</span>
+                    </div>
+                  </div>
+                  <div className={styles.historyStatCard}>
+                    <div className={styles.historyStatLabel}>ใช้แลกของรางวัลแล้ว</div>
+                    <div className={styles.historyStatVal} style={{ color: "#d97706" }}>
+                      {goldHistoryData.total_redeemed_active} <span style={{ fontSize: 12, fontWeight: 600 }}>เหรียญ</span>
+                    </div>
+                  </div>
+                  <div className={styles.historyStatCard}>
+                    <div className={styles.historyStatLabel}>ถูกดึงคืน (ดีลยกเลิก/ก่อน มิ.ย.)</div>
+                    <div className={styles.historyStatVal} style={{ color: "#dc2626" }}>
+                      {goldHistoryData.total_reclaimed} <span style={{ fontSize: 12, fontWeight: 600 }}>เหรียญ</span>
+                    </div>
+                  </div>
+                  <div className={styles.historyStatCard}>
+                    <div className={styles.historyStatLabel}>คงเหลือในกระเป๋าปัจจุบัน</div>
+                    <div className={styles.historyStatVal} style={{ color: "#1e40af" }}>
+                      {goldHistoryData.current_balance} <span style={{ fontSize: 12, fontWeight: 600 }}>เหรียญ</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ fontSize: 12, color: "#64748b", marginBottom: 8, fontWeight: 600 }}>
+                  รายการเหรียญทองเรียงตามลำดับเวลาที่ได้รับก่อน → หลัง (FIFO) รวม {goldHistoryData.lots.length} รายการ:
+                </div>
+
+                {goldHistoryData.lots.length === 0 ? (
+                  <div className={styles.emptyState}>ยังไม่มีประวัติการได้รับเหรียญทอง</div>
+                ) : (
+                  <div className={styles.historyLotsScroll}>
+                    {goldHistoryData.lots.map((lot, idx) => {
+                      const usedInHighlighted = highlightRedemptionId
+                        ? lot.allocations.find((a) => a.redemption_id === highlightRedemptionId)
+                        : null;
+                      const isFullyReclaimed = lot.net_valid_coins === 0 && lot.reclaimed_coins > 0;
+
+                      return (
+                        <div
+                          key={lot.ledger_id}
+                          className={`${styles.historyLotCard} ${
+                            usedInHighlighted ? styles.historyLotHighlight : ""
+                          } ${isFullyReclaimed ? styles.historyLotReclaimed : ""}`}
+                        >
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                              <span style={{ fontSize: 12, fontWeight: 800, color: "#64748b" }}>
+                                #{idx + 1}
+                              </span>
+                              <span className={`${styles.catChip} ${getCategoryChipClass(lot.category)}`}>
+                                [{lot.category_label}] +{lot.original_coins} GOLD
+                              </span>
+                              {usedInHighlighted && (
+                                <span
+                                  style={{
+                                    background: "#f59e0b",
+                                    color: "#ffffff",
+                                    fontSize: 11,
+                                    fontWeight: 800,
+                                    padding: "2px 8px",
+                                    borderRadius: 999,
+                                  }}
+                                >
+                                  ★ ใช้ในคำขอที่กำลังดู: {usedInHighlighted.used_coins} เหรียญ
+                                </span>
+                              )}
+                            </div>
+                            <span style={{ fontSize: 12, color: "#64748b", fontWeight: 600 }}>
+                              ได้รับเมื่อ {formatThaiDateTime(lot.earned_at)}
+                            </span>
+                          </div>
+
+                          <div style={{ fontSize: 13.5, fontWeight: 600, color: "#0f172a", lineHeight: 1.45 }}>
+                            {lot.summary}
+                          </div>
+
+                          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, marginTop: 2 }}>
+                            {lot.remaining_coins > 0 && (
+                              <span
+                                style={{
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  background: "#ecfdf5",
+                                  color: "#047857",
+                                  border: "1px solid #a7f3d0",
+                                  padding: "2px 8px",
+                                  borderRadius: 6,
+                                }}
+                              >
+                                คงเหลือพร้อมใช้: {lot.remaining_coins} เหรียญ
+                              </span>
+                            )}
+                            {lot.allocations.map((alloc, aIdx) => (
+                              <span
+                                key={`${alloc.redemption_id}-${aIdx}`}
+                                style={{
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  background:
+                                    alloc.redemption_id === highlightRedemptionId
+                                      ? "#fef3c7"
+                                      : "#f1f5f9",
+                                  color:
+                                    alloc.redemption_id === highlightRedemptionId
+                                      ? "#92400e"
+                                      : "#334155",
+                                  border:
+                                    alloc.redemption_id === highlightRedemptionId
+                                      ? "1px solid #fbbf24"
+                                      : "1px solid #cbd5e1",
+                                  padding: "2px 8px",
+                                  borderRadius: 6,
+                                }}
+                              >
+                                ใช้แลก #{alloc.redemption_id} ({alloc.reward_name}): {alloc.used_coins} เหรียญ
+                              </span>
+                            ))}
+                            {lot.reclaimed_coins > 0 && (
+                              <span
+                                style={{
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  background: "#fef2f2",
+                                  color: "#b91c1c",
+                                  border: "1px solid #fecaca",
+                                  padding: "2px 8px",
+                                  borderRadius: 6,
+                                }}
+                              >
+                                ถูกดึงคืน: {lot.reclaimed_coins} เหรียญ
+                                {lot.reclaim_reason ? ` (${lot.reclaim_reason})` : ""}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}
