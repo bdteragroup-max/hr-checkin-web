@@ -161,8 +161,6 @@ export default function CoinsPage() {
         </div>
     );
 
-    const budgetRemaining = data?.budget?.balance || 0;
-
     return (
         <div className={styles.wrapper}>
             <div className={styles.wrap}>
@@ -427,7 +425,7 @@ export default function CoinsPage() {
                         <div className={styles.modalContent} onClick={e => e.stopPropagation()}>
                             <h2 className={styles.modalTitle}>โอนเหรียญ Bronze</h2>
                             <p style={{ fontSize: '12px', color: 'var(--text3)', marginBottom: '16px' }}>
-                                โอนได้สูงสุด 5 เหรียญต่อครั้ง (โควต้าคงเหลือ: {budgetRemaining}/เดือน)
+                                โอนได้ไม่จำกัดจำนวนและไม่จำกัดรอบ (เหรียญคงเหลือของคุณ: {getBalance("BRONZE")} เหรียญ)
                             </p>
                             <form onSubmit={handleTransfer}>
                                 <div className={styles.formGroup}>
@@ -436,7 +434,7 @@ export default function CoinsPage() {
                                 </div>
                                 <div className={styles.formGroup}>
                                     <label>จำนวนเหรียญ Bronze</label>
-                                    <input type="number" className={styles.input} value={transferAmount} onChange={e => setTransferAmount(Number(e.target.value))} min={1} max={5} required />
+                                    <input type="number" className={styles.input} value={transferAmount} onChange={e => setTransferAmount(Number(e.target.value))} min={1} step={1} required />
                                 </div>
                                 <div className={styles.formGroup}>
                                     <label>ข้อความอวยพร (ไม่บังคับ)</label>

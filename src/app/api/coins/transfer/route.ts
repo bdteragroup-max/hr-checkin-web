@@ -22,33 +22,27 @@ export async function POST(request: Request) {
 
     try {
         const body = await request.json();
-        const { receiver_emp_id, amount, message } = body;
+        const rawReceiverId = typeof body.receiver_emp_id === "string" ? body.receiver_emp_id.trim().toUpperCase() : "";
+        const amount = Number(body.amount);
+        const message = typeof body.message === "string" ? body.message.trim() : "";
 
         // Validation
-        if (!receiver_emp_id || typeof amount !== "number" || amount <= 0) {
-            return NextResponse.json({ error: "Invalid transfer parameters" }, { status: 400 });
+        if (!rawReceiverId || !Number.isFinite(amount) || !Number.isInteger(amount) || amount <= 0) {
+            return NextResponse.json({ error: "ข้อมูลการโอนเหรียญไม่ถูกต้อง กรุณาระบุรหัสผู้รับและจำนวนเหรียญเป็นจำนวนเต็มบวก" }, { status: 400 });
         }
 
-        if (auth.emp.emp_id === receiver_emp_id) {
-            return NextResponse.json({ error: "Cannot transfer coins to yourself" }, { status: 400 });
+        if (auth.emp.emp_id.toUpperCase() === rawReceiverId) {
+            return NextResponse.json({ error: "ไม่สามารถโอนเหรียญให้ตัวเองได้" }, { status: 400 });
         }
 
-        // --- TODO #3: Transfer Cap per transaction ---
-        const MAX_TRANSFER_PER_TX = 5;
-        if (amount > MAX_TRANSFER_PER_TX) {
-            return NextResponse.json({ 
-                error: `Transfer limit exceeded. You can only transfer up to ${MAX_TRANSFER_PER_TX} Bronze coins per transaction.` 
-            }, { status: 400 });
-        }
-
-        // Perform transactional transfer
+        // Perform transactional transfer (unlimited amount & unlimited rounds up to sender's Bronze balance)
         const result = await prisma.$transaction(async (tx) => {
             // 1. Check if receiver exists
             const receiver = await tx.employees.findUnique({
-                where: { emp_id: receiver_emp_id },
+                where: { emp_id: rawReceiverId },
             });
             if (!receiver || !receiver.is_active) {
-                throw new Error("Receiver not found or inactive");
+                throw new Error("ไม่พบรหัสพนักงานผู้รับ หรือพนักงานไม่ได้อยู่ในสถานะทำงาน");
             }
 
             // 2. Check sender's bronze balance
@@ -61,87 +55,61 @@ export async function POST(request: Request) {
                 },
             });
             if (!senderCoin || senderCoin.balance < amount) {
-                throw new Error("Insufficient Bronze coin balance");
+                throw new Error(`เหรียญ Bronze ของคุณไม่เพียงพอ (คงเหลือ ${senderCoin?.balance ?? 0} เหรียญ)`);
             }
 
-            // 3. Check sender's transfer budget
-            let transferBudget = await tx.transfer_budgets.findUnique({
-                where: { emp_id: auth.emp.emp_id },
-            });
-            
-            if (!transferBudget) {
-                // Initialize default budget if not exists
-                transferBudget = await tx.transfer_budgets.create({
-                    data: {
-                        emp_id: auth.emp.emp_id,
-                        balance: 20, // default budget
-                        monthly_topup: 20,
-                    }
-                });
-            }
-
-            if (transferBudget.balance < amount) {
-                throw new Error(`Insufficient transfer budget. You have ${transferBudget.balance} remaining budget.`);
-            }
-
-            // 4. Deduct budget
-            await tx.transfer_budgets.update({
-                where: { id: transferBudget.id },
-                data: { balance: { decrement: amount } },
-            });
-
-            // 5. Deduct sender coins
+            // 3. Deduct sender coins
             await tx.employee_coins.update({
                 where: { id: senderCoin.id },
-                data: { balance: { decrement: amount } },
+                data: { balance: { decrement: amount }, updated_at: new Date() },
             });
 
-            // 6. Increment receiver coins
+            // 4. Increment receiver coins
             const receiverCoin = await tx.employee_coins.findUnique({
-                where: { emp_id_coin_type_id: { emp_id: receiver_emp_id, coin_type_id: "BRONZE" } },
+                where: { emp_id_coin_type_id: { emp_id: receiver.emp_id, coin_type_id: "BRONZE" } },
             });
 
             if (receiverCoin) {
                 await tx.employee_coins.update({
                     where: { id: receiverCoin.id },
-                    data: { balance: { increment: amount } },
+                    data: { balance: { increment: amount }, updated_at: new Date() },
                 });
             } else {
                 await tx.employee_coins.create({
                     data: {
-                        emp_id: receiver_emp_id,
+                        emp_id: receiver.emp_id,
                         coin_type_id: "BRONZE",
                         balance: amount,
                     },
                 });
             }
 
-            // 7. Ledger entries (Sender & Receiver)
+            // 5. Ledger entries (Sender & Receiver)
             await tx.coin_ledgers.create({
                 data: {
                     emp_id: auth.emp.emp_id,
                     coin_type_id: "BRONZE",
                     amount: -amount,
                     transaction_type: "TRANSFER",
-                    description: `Transferred to ${receiver.name} ${message ? `(${message})` : ''}`,
+                    description: `Transferred to ${receiver.name}${message ? ` (${message})` : ""}`,
                 },
             });
 
             await tx.coin_ledgers.create({
                 data: {
-                    emp_id: receiver_emp_id,
+                    emp_id: receiver.emp_id,
                     coin_type_id: "BRONZE",
                     amount: amount,
                     transaction_type: "TRANSFER",
-                    description: `Received from ${auth.emp.name} ${message ? `(${message})` : ''}`,
+                    description: `Received from ${auth.emp.name}${message ? ` (${message})` : ""}`,
                 },
             });
 
-            // 8. Record in coin_transfers table
+            // 6. Record in coin_transfers table
             const transferRecord = await tx.coin_transfers.create({
                 data: {
                     sender_emp_id: auth.emp.emp_id,
-                    receiver_emp_id: receiver_emp_id,
+                    receiver_emp_id: receiver.emp_id,
                     amount,
                     message,
                 },
@@ -152,21 +120,23 @@ export async function POST(request: Request) {
 
         return NextResponse.json({ ok: true, data: result });
     } catch (error: any) {
-        const isValidation = error.message && (
-            error.message.includes("Insufficient") || 
-            error.message.includes("not found") || 
-            error.message.includes("limit") ||
-            error.message.includes("exceeded")
+        const msg = error?.message || "";
+        const isValidation = Boolean(
+            msg.includes("ไม่เพียงพอ") ||
+            msg.includes("ไม่พบรหัสพนักงาน") ||
+            msg.includes("ไม่สามารถโอน") ||
+            msg.includes("Insufficient") ||
+            msg.includes("not found")
         );
-        
+
         if (!isValidation) {
             console.error("Coin Transfer Error:", error);
         } else {
-            console.warn(`Coin Transfer Validation: ${error.message}`);
+            console.warn(`Coin Transfer Validation: ${msg}`);
         }
-        
+
         return NextResponse.json(
-            { error: error.message || "Failed to transfer coins" },
+            { error: msg || "เกิดข้อผิดพลาดในการโอนเหรียญ" },
             { status: isValidation ? 400 : 500 }
         );
     }
