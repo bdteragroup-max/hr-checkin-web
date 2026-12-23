@@ -75,9 +75,24 @@ export default function CoinsPage() {
     const [exchangeAmount, setExchangeAmount] = useState(20);
 
     const [isTransferOpen, setIsTransferOpen] = useState(false);
+    const [transferCoinType, setTransferCoinType] = useState<"BRONZE" | "SILVER" | "GOLD" | "TASK" | "EVENT">("BRONZE");
     const [transferTo, setTransferTo] = useState("");
     const [transferAmount, setTransferAmount] = useState(1);
     const [transferMessage, setTransferMessage] = useState("");
+
+    const TRANSFERABLE_COIN_LABELS: Record<"BRONZE" | "SILVER" | "GOLD" | "TASK" | "EVENT", string> = {
+        BRONZE: "Bronze Coin",
+        SILVER: "Silver Coin",
+        GOLD: "Gold Medal",
+        TASK: "Task Coin",
+        EVENT: "Event Coin",
+    };
+
+    const openTransferModal = (coinType: "BRONZE" | "SILVER" | "GOLD" | "TASK" | "EVENT") => {
+        setTransferCoinType(coinType);
+        setTransferAmount(1);
+        setIsTransferOpen(true);
+    };
 
     const getBalance = (coinTypeId: string) => {
         if (!data?.balances) return 0;
@@ -139,6 +154,7 @@ export default function CoinsPage() {
     const handleTransfer = (e: React.FormEvent) => {
         e.preventDefault();
         transferMutation.mutate({
+            coin_type_id: transferCoinType,
             receiver_emp_id: transferTo,
             amount: Number(transferAmount),
             message: transferMessage
@@ -206,7 +222,7 @@ export default function CoinsPage() {
                             <button className={styles.btn} onClick={() => { setExchangeFrom("BRONZE"); setExchangeTo("SILVER"); setExchangeAmount(20); setIsExchangeOpen(true); }}>
                                 <ArrowPathIcon width={16} style={{ marginRight: 6 }} /> แลก
                             </button>
-                            <button className={styles.btn} onClick={() => setIsTransferOpen(true)}>
+                            <button className={styles.btn} onClick={() => openTransferModal("BRONZE")}>
                                 <PaperAirplaneIcon width={16} style={{ marginRight: 6 }} /> โอน
                             </button>
                         </div>
@@ -214,7 +230,7 @@ export default function CoinsPage() {
 
                     {/* SILVER */}
                     <div className={styles.card}>
-                        <div className={styles.tooltip} title="รับจากสถิติไม่ขาด ไม่ลา ตลอดทั้งเดือน หรือรับจากการนำเหรียญ Bronze มาแลกเปลี่ยน (20 Bronze = 1 Silver)" onClick={() => setAlertState({ visible: true, message: "รับจากสถิติไม่ขาด ไม่ลา ตลอดทั้งเดือน\nหรือรับจากการนำเหรียญ Bronze มาแลกเปลี่ยน\n(20 Bronze = 1 Silver)", type: "info" })}>
+                        <div className={styles.tooltip} title="รับจากสถิติไม่ขาด ไม่ลา ตลอดทั้งเดือน หรือรับจากการนำเหรียญ Bronze มาแลกเปลี่ยน (20 Bronze = 1 Silver) โอนให้เพื่อนได้" onClick={() => setAlertState({ visible: true, message: "รับจากสถิติไม่ขาด ไม่ลา ตลอดทั้งเดือน\nหรือรับจากการนำเหรียญ Bronze มาแลกเปลี่ยน\n(20 Bronze = 1 Silver)\nโอนให้เพื่อนได้", type: "info" })}>
                             <InformationCircleIcon width={18} />
                         </div>
                         <div className={styles.iconWrap}>
@@ -230,16 +246,19 @@ export default function CoinsPage() {
                         <div className={styles.coinName}>Silver Coin</div>
                         <div className={styles.balance}>{getBalance("SILVER")}</div>
                         <div className={styles.exchangeRate}>20 Bronze = 1 Silver</div>
-                        <div className={`${styles.actions} ${styles.actionsSingle}`}>
+                        <div className={styles.actions}>
                             <button className={styles.btn} onClick={() => { setExchangeFrom("SILVER"); setExchangeTo("GOLD"); setExchangeAmount(10); setIsExchangeOpen(true); }}>
                                 <ArrowPathIcon width={16} style={{ marginRight: 6 }} /> แลก
+                            </button>
+                            <button className={styles.btn} onClick={() => openTransferModal("SILVER")}>
+                                <PaperAirplaneIcon width={16} style={{ marginRight: 6 }} /> โอน
                             </button>
                         </div>
                     </div>
 
                     {/* GOLD */}
                     <div className={styles.card}>
-                        <div className={styles.tooltip} title="เหรียญระดับสูงสุด แลกจาก Silver (10 Silver = 1 Gold) หรือทำผลงานระดับสูง" onClick={() => setAlertState({ visible: true, message: "เหรียญระดับสูงสุด แลกจาก Silver\n(10 Silver = 1 Gold)\nหรือทำผลงานระดับสูง", type: "info" })}>
+                        <div className={styles.tooltip} title="เหรียญระดับสูงสุด แลกจาก Silver (10 Silver = 1 Gold) หรือทำผลงานระดับสูง โอนให้เพื่อนได้" onClick={() => setAlertState({ visible: true, message: "เหรียญระดับสูงสุด แลกจาก Silver\n(10 Silver = 1 Gold)\nหรือทำผลงานระดับสูง\nโอนให้เพื่อนได้", type: "info" })}>
                             <InformationCircleIcon width={18} />
                         </div>
                         <div className={styles.iconWrap}>
@@ -255,11 +274,16 @@ export default function CoinsPage() {
                         <div className={styles.coinName}>Gold Medal</div>
                         <div className={styles.balance}>{getBalance("GOLD")}</div>
                         <div className={styles.exchangeRate}>10 Silver = 1 Gold</div>
+                        <div className={`${styles.actions} ${styles.actionsSingle}`}>
+                            <button className={styles.btn} onClick={() => openTransferModal("GOLD")}>
+                                <PaperAirplaneIcon width={16} style={{ marginRight: 6 }} /> โอน
+                            </button>
+                        </div>
                     </div>
 
                     {/* KPI */}
                     <div className={styles.card}>
-                        <div className={styles.tooltip} title="ได้รับจากการประเมิน KPI ประจำไตรมาส (เฉพาะเกรด A และ B)" onClick={() => setAlertState({ visible: true, message: "ได้รับจากการประเมิน KPI ประจำไตรมาส\n(เฉพาะเกรด A และ B)", type: "info" })}>
+                        <div className={styles.tooltip} title="ได้รับจากการประเมิน KPI ประจำไตรมาส (เฉพาะเกรด A และ B) เหรียญนี้ไม่สามารถโอนได้" onClick={() => setAlertState({ visible: true, message: "ได้รับจากการประเมิน KPI ประจำไตรมาส\n(เฉพาะเกรด A และ B)\nเหรียญนี้ไม่สามารถโอนให้ผู้อื่นได้", type: "info" })}>
                             <InformationCircleIcon width={18} />
                         </div>
                         <div className={styles.iconWrap}>
@@ -274,11 +298,12 @@ export default function CoinsPage() {
                         </div>
                         <div className={styles.coinName}>KPI Coin</div>
                         <div className={styles.balance}>{getBalance("KPI")}</div>
+                        <div className={styles.exchangeRate}>โอนไม่ได้</div>
                     </div>
 
                     {/* TASK */}
                     <div className={styles.card}>
-                        <div className={styles.tooltip} title="ได้รับจากหัวหน้าแผนกเมื่อปฏิบัติงานที่ได้รับมอบหมายสำเร็จ" onClick={() => setAlertState({ visible: true, message: "ได้รับจากหัวหน้าแผนกเมื่อปฏิบัติงานที่ได้รับมอบหมายสำเร็จ", type: "info" })}>
+                        <div className={styles.tooltip} title="ได้รับจากหัวหน้าแผนกเมื่อปฏิบัติงานที่ได้รับมอบหมายสำเร็จ โอนให้เพื่อนได้" onClick={() => setAlertState({ visible: true, message: "ได้รับจากหัวหน้าแผนกเมื่อปฏิบัติงานที่ได้รับมอบหมายสำเร็จ\nโอนให้เพื่อนได้", type: "info" })}>
                             <InformationCircleIcon width={18} />
                         </div>
                         <div className={styles.iconWrap}>
@@ -293,11 +318,16 @@ export default function CoinsPage() {
                         </div>
                         <div className={styles.coinName}>Task Coin</div>
                         <div className={styles.balance}>{getBalance("TASK")}</div>
+                        <div className={`${styles.actions} ${styles.actionsSingle}`}>
+                            <button className={styles.btn} onClick={() => openTransferModal("TASK")}>
+                                <PaperAirplaneIcon width={16} style={{ marginRight: 6 }} /> โอน
+                            </button>
+                        </div>
                     </div>
 
                     {/* EVENT */}
                     <div className={styles.card}>
-                        <div className={styles.tooltip} title="ได้รับจากการเข้าร่วมกิจกรรมพิเศษของบริษัท" onClick={() => setAlertState({ visible: true, message: "ได้รับจากการเข้าร่วมกิจกรรมพิเศษของบริษัท", type: "info" })}>
+                        <div className={styles.tooltip} title="ได้รับจากการเข้าร่วมกิจกรรมพิเศษของบริษัท โอนให้เพื่อนได้" onClick={() => setAlertState({ visible: true, message: "ได้รับจากการเข้าร่วมกิจกรรมพิเศษของบริษัท\nโอนให้เพื่อนได้", type: "info" })}>
                             <InformationCircleIcon width={18} />
                         </div>
                         <div className={styles.iconWrap}>
@@ -312,6 +342,11 @@ export default function CoinsPage() {
                         </div>
                         <div className={styles.coinName}>Event Coin</div>
                         <div className={styles.balance}>{getBalance("EVENT")}</div>
+                        <div className={`${styles.actions} ${styles.actionsSingle}`}>
+                            <button className={styles.btn} onClick={() => openTransferModal("EVENT")}>
+                                <PaperAirplaneIcon width={16} style={{ marginRight: 6 }} /> โอน
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -423,17 +458,31 @@ export default function CoinsPage() {
                 {isTransferOpen && (
                     <div className={styles.modalOverlay} onClick={() => setIsTransferOpen(false)}>
                         <div className={styles.modalContent} onClick={e => e.stopPropagation()}>
-                            <h2 className={styles.modalTitle}>โอนเหรียญ Bronze</h2>
+                            <h2 className={styles.modalTitle}>โอนเหรียญ {TRANSFERABLE_COIN_LABELS[transferCoinType]}</h2>
                             <p style={{ fontSize: '12px', color: 'var(--text3)', marginBottom: '16px' }}>
-                                โอนได้ไม่จำกัดจำนวนและไม่จำกัดรอบ (เหรียญคงเหลือของคุณ: {getBalance("BRONZE")} เหรียญ)
+                                โอนได้ไม่จำกัดจำนวนและไม่จำกัดรอบ (คงเหลือ: {getBalance(transferCoinType)} เหรียญ)
                             </p>
                             <form onSubmit={handleTransfer}>
+                                <div className={styles.formGroup}>
+                                    <label>ประเภทเหรียญที่ต้องการโอน (ยกเว้น KPI)</label>
+                                    <select
+                                        className={styles.select}
+                                        value={transferCoinType}
+                                        onChange={e => setTransferCoinType(e.target.value as "BRONZE" | "SILVER" | "GOLD" | "TASK" | "EVENT")}
+                                    >
+                                        <option value="BRONZE">Bronze Coin (คงเหลือ {getBalance("BRONZE")})</option>
+                                        <option value="SILVER">Silver Coin (คงเหลือ {getBalance("SILVER")})</option>
+                                        <option value="GOLD">Gold Medal (คงเหลือ {getBalance("GOLD")})</option>
+                                        <option value="TASK">Task Coin (คงเหลือ {getBalance("TASK")})</option>
+                                        <option value="EVENT">Event Coin (คงเหลือ {getBalance("EVENT")})</option>
+                                    </select>
+                                </div>
                                 <div className={styles.formGroup}>
                                     <label>รหัสพนักงานผู้รับ</label>
                                     <input type="text" className={styles.input} value={transferTo} onChange={e => setTransferTo(e.target.value)} required placeholder="เช่น EMP001" />
                                 </div>
                                 <div className={styles.formGroup}>
-                                    <label>จำนวนเหรียญ Bronze</label>
+                                    <label>จำนวนเหรียญ ({TRANSFERABLE_COIN_LABELS[transferCoinType]})</label>
                                     <input type="number" className={styles.input} value={transferAmount} onChange={e => setTransferAmount(Number(e.target.value))} min={1} step={1} required />
                                 </div>
                                 <div className={styles.formGroup}>
