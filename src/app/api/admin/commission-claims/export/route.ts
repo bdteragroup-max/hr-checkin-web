@@ -173,7 +173,10 @@ export async function GET(req: Request) {
         
         drawWrappedText(companionNames, colX[1] + cellPadding, rowY, (colX[2] - colX[1]) - (cellPadding * 2), 10);
         
-        drawWrappedText(claim.customer_name, colX[2] + cellPadding, rowY, (colX[3] - colX[2]) - (cellPadding * 2), 10);
+        const custLines = drawWrappedText(claim.customer_name, colX[2] + cellPadding, rowY, (colX[3] - colX[2]) - (cellPadding * 2), 10);
+        if (claim.invoice_number) {
+            drawWrappedText(`เลขที่: ${claim.invoice_number}`, colX[2] + cellPadding, rowY - (custLines * 15) - 4, (colX[3] - colX[2]) - (cellPadding * 2), 9);
+        }
         
         drawWrappedText(claim.employee.name, colX[3] + cellPadding, rowY, (colX[4] - colX[3]) - (cellPadding * 2), 10);
         

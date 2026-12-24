@@ -3,7 +3,7 @@ import { PrismaClient } from "@prisma/client";
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient; prismaSchemaVersion?: number };
 
 // Bust dev server in-memory singleton cache when client config or schema is updated
-const CURRENT_SCHEMA_VERSION = 2026121702;
+const CURRENT_SCHEMA_VERSION = 2026122401;
 
 if (globalForPrisma.prismaSchemaVersion !== CURRENT_SCHEMA_VERSION) {
     if (globalForPrisma.prisma) {

@@ -267,7 +267,61 @@ function classifyGoldEarningLedger(
         };
     }
 
-    // 5. Manual Award
+    // 5. Transfer from Coworker
+    if (txType === "TRANSFER") {
+        if (desc.includes("[ที่มาเดิม: การขาย")) {
+            return {
+                category: "SALES",
+                category_label: "การขาย (รับโอน)",
+                activity_name: "รับโอนเหรียญทอง (จากการขาย)",
+                summary: desc,
+                quotation_number: desc.match(/QT[\w.-]+/i)?.[0] || null,
+                job_number: desc.match(/JB\d{2}-\d+/i)?.[0] || null,
+                customer_name: null,
+                deal_role: null,
+                deal_value: null,
+            };
+        }
+        if (desc.includes("[ที่มาเดิม: แลกจากเหรียญเงิน")) {
+            return {
+                category: "EXCHANGE",
+                category_label: "แลกจากเหรียญเงิน (รับโอน)",
+                activity_name: "รับโอนเหรียญทอง (แลกจากเหรียญเงิน)",
+                summary: desc,
+                quotation_number: null,
+                job_number: null,
+                customer_name: null,
+                deal_role: null,
+                deal_value: null,
+            };
+        }
+        if (desc.includes("[ที่มาเดิม: มอบพิเศษ")) {
+            return {
+                category: "MANUAL",
+                category_label: "มอบพิเศษ (รับโอน)",
+                activity_name: "รับโอนเหรียญทอง (มอบพิเศษ)",
+                summary: desc,
+                quotation_number: null,
+                job_number: null,
+                customer_name: null,
+                deal_role: null,
+                deal_value: null,
+            };
+        }
+        return {
+            category: "ACTIVITY",
+            category_label: "กิจกรรม/ผลงาน (รับโอน)",
+            activity_name: "รับโอนเหรียญทอง",
+            summary: desc || "รับโอนเหรียญทองจากเพื่อนร่วมงาน",
+            quotation_number: null,
+            job_number: null,
+            customer_name: null,
+            deal_role: null,
+            deal_value: null,
+        };
+    }
+
+    // 6. Manual Award
     if (txType === "MANUAL_AWARD") {
         return {
             category: "MANUAL",
@@ -462,7 +516,9 @@ export async function computeGoldAttributionForEmployees(
                 lot.reclaimed_coins += take;
                 lot.net_valid_coins -= take;
                 lot.remaining_coins -= take;
-                if (!lot.reclaim_reason) lot.reclaim_reason = "หักปรับปรุงยอดเหรียญ";
+                if (!lot.reclaim_reason) {
+                    lot.reclaim_reason = "หักโอนเหรียญหรือปรับปรุงยอด";
+                }
                 extraUnmatchedDeductions -= take;
             }
         }

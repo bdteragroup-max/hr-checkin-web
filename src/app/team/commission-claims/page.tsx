@@ -22,6 +22,7 @@ type CommissionClaim = {
     emp_id: string;
     date: string;
     customer_name: string;
+    invoice_number?: string | null;
     status: string;
     employee: {
         name: string;
@@ -173,11 +174,13 @@ export default function TeamCommissionClaimsPage() {
                                         </span>
                                     </div>
 
-                                    <div style={{ display: "grid", gridTemplateColumns: "100px 1fr", gap: "4px 8px", fontSize: 13, color: "var(--text-2)", marginBottom: 12 }}>
+                                    <div style={{ display: "grid", gridTemplateColumns: "145px 1fr", gap: "4px 8px", fontSize: 13, color: "var(--text-2)", marginBottom: 12 }}>
                                         <span style={{ color: "var(--text-3)" }}>วันที่ปฏิบัติงาน:</span>
                                         <span style={{ fontWeight: 600 }}>{formatDateThai(x.date)}</span>
                                         <span style={{ color: "var(--text-3)" }}>ชื่อลูกค้า:</span>
                                         <span style={{ color: "var(--text)", fontWeight: 500 }}>{x.customer_name}</span>
+                                        <span style={{ color: "var(--text-3)" }}>เลขที่ใบกำกับ/ใบเสร็จ:</span>
+                                        <span style={{ color: "var(--text)", fontWeight: 600 }}>{x.invoice_number || "-"}</span>
                                     </div>
 
                                     <div style={{ display: "flex", gap: 10 }}>

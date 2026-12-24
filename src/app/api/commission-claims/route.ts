@@ -38,13 +38,17 @@ export async function POST(request: Request) {
         const {
             date,
             customer_name,
+            invoice_number,
             companion_ids, // Array of strings
             selling_price
         } = body;
 
+        const cleanCustomerName = typeof customer_name === "string" ? customer_name.trim() : "";
+        const cleanInvoiceNumber = typeof invoice_number === "string" ? invoice_number.trim() : "";
+
         // Validation
-        if (!date || !customer_name) {
-            return NextResponse.json({ ok: false, error: "Missing required fields" }, { status: 400 });
+        if (!date || !cleanCustomerName || !cleanInvoiceNumber) {
+            return NextResponse.json({ ok: false, error: "กรุณากรอกวันที่ ชื่อลูกค้า และเลขที่ใบกำกับ/ใบเสร็จให้ครบถ้วน" }, { status: 400 });
         }
 
         const price = Number(selling_price) || 0;
@@ -62,7 +66,8 @@ export async function POST(request: Request) {
             data: {
                 emp_id: user.emp_id,
                 date: new Date(date),
-                customer_name,
+                customer_name: cleanCustomerName,
+                invoice_number: cleanInvoiceNumber,
                 companion_ids: companions,
                 selling_price: price,
                 commission_rate: 0.01,
@@ -91,7 +96,8 @@ export async function POST(request: Request) {
                     await sendCommissionClaimNotification({
                         id: claim.id,
                         employeeName: employeeData.name,
-                        customerName: customer_name,
+                        customerName: cleanCustomerName,
+                        invoiceNumber: cleanInvoiceNumber,
                         date: new Date(date).toLocaleDateString("th-TH"),
                         totalAmount: totalCommission.toLocaleString(),
                         perPerson: perPersonCommission.toLocaleString(),

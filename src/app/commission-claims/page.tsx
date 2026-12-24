@@ -13,6 +13,7 @@ type CommissionClaim = {
     id: string;
     date: string;
     customer_name: string;
+    invoice_number?: string | null;
     selling_price?: number;
     total_commission?: number;
     per_person_commission?: number;
@@ -29,6 +30,7 @@ export default function CommissionClaimsPage() {
     // Form State
     const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
     const [customerName, setCustomerName] = useState("");
+    const [invoiceNumber, setInvoiceNumber] = useState("");
     const [selectedCompanions, setSelectedCompanions] = useState<string[]>([]);
     const [companionSearch, setCompanionSearch] = useState("");
     const [showDropdown, setShowDropdown] = useState(false);
@@ -69,7 +71,9 @@ export default function CommissionClaimsPage() {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!date || !customerName) return alert("กรุณากรอกข้อมูลให้ครบถ้วน");
+        if (!date || !customerName.trim() || !invoiceNumber.trim()) {
+            return alert("กรุณากรอกข้อมูลให้ครบถ้วน (วันที่, ชื่อลูกค้า, เลขที่ใบกำกับ/ใบเสร็จ)");
+        }
 
         setSubmitting(true);
         try {
@@ -78,7 +82,8 @@ export default function CommissionClaimsPage() {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     date,
-                    customer_name: customerName,
+                    customer_name: customerName.trim(),
+                    invoice_number: invoiceNumber.trim(),
                     companion_ids: selectedCompanions
                 })
             });
@@ -86,6 +91,7 @@ export default function CommissionClaimsPage() {
             if (data.ok) {
                 alert("ส่งคำขอเรียบร้อยแล้ว");
                 setCustomerName("");
+                setInvoiceNumber("");
                 setSelectedCompanions([]);
                 fetchData();
             } else {
@@ -141,6 +147,11 @@ export default function CommissionClaimsPage() {
                         <div className={styles.inputGroup}>
                             <label className={styles.label}>ชื่อลูกค้า</label>
                             <input className={styles.input} type="text" placeholder="ชื่อบริษัทลูกค้า" value={customerName} onChange={e => setCustomerName(e.target.value)} required />
+                        </div>
+
+                        <div className={styles.inputGroup}>
+                            <label className={styles.label}>เลขที่ ใบกำกับ / ใบเสร็จ</label>
+                            <input className={styles.input} type="text" placeholder="ระบุเลขที่ใบกำกับภาษี หรือ ใบเสร็จ" value={invoiceNumber} onChange={e => setInvoiceNumber(e.target.value)} required />
                         </div>
 
                         <div className={styles.companionSection}>
@@ -237,6 +248,11 @@ export default function CommissionClaimsPage() {
                                         </div>
                                         <div className={styles.historyInfo}>
                                             <div className={styles.historyType}>{claim.customer_name}</div>
+                                            {claim.invoice_number && (
+                                                <div className={styles.historyMeta}>
+                                                    เลขที่ใบกำกับ/ใบเสร็จ: <b>{claim.invoice_number}</b>
+                                                </div>
+                                            )}
                                             <div className={styles.historyMeta}>
                                                 {new Date(claim.date).toLocaleDateString("th-TH")} · {claim.total_commission?.toLocaleString() || "รอคำนวณ"} THB
                                             </div>

@@ -2462,6 +2462,7 @@ export async function sendCommissionClaimNotification(data: {
   id: string;
   employeeName: string;
   customerName: string;
+  invoiceNumber?: string | null;
   date: string;
   totalAmount: string;
   perPerson: string;
@@ -2529,6 +2530,14 @@ export async function sendCommissionClaimNotification(data: {
                   { type: "text", text: data.customerName, color: "#111827", size: "sm", flex: 4, wrap: true }
                 ]
               },
+              ...(data.invoiceNumber ? [{
+                type: "box",
+                layout: "horizontal",
+                contents: [
+                  { type: "text", text: "ใบกำกับ/ใบเสร็จ:", color: "#6b7280", size: "sm", flex: 2 },
+                  { type: "text", text: data.invoiceNumber, color: "#111827", size: "sm", flex: 4, wrap: true }
+                ]
+              }] : []),
               {
                 type: "box",
                 layout: "horizontal",
@@ -2612,6 +2621,7 @@ export async function sendHrCommissionNotification(data: {
   id: string;
   employeeName: string;
   customerName: string;
+  invoiceNumber?: string | null;
   date: string;
   totalAmount: string;
   perPerson: string;
@@ -2631,6 +2641,7 @@ export async function sendHrCommissionNotification(data: {
 export async function sendManagementCommissionSummary(data: {
   empName: string;
   customerName: string;
+  invoiceNumber?: string | null;
   date: string;
   amount: string;
   perPerson: string;
@@ -2678,6 +2689,14 @@ export async function sendManagementCommissionSummary(data: {
                   { type: "text", text: data.customerName, color: "#111827", size: "sm", flex: 4, wrap: true }
                 ]
               },
+              ...(data.invoiceNumber ? [{
+                type: "box",
+                layout: "horizontal",
+                contents: [
+                  { type: "text", text: "ใบกำกับ/ใบเสร็จ:", color: "#6b7280", size: "sm", flex: 2 },
+                  { type: "text", text: data.invoiceNumber, color: "#111827", size: "sm", flex: 4, wrap: true }
+                ]
+              }] : []),
               {
                 type: "box",
                 layout: "horizontal",

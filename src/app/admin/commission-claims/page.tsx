@@ -25,6 +25,7 @@ type CommissionClaim = {
     emp_id: string;
     date: string;
     customer_name: string;
+    invoice_number?: string | null;
     selling_price?: number;
     total_commission?: number;
     per_person_commission?: number;
@@ -106,12 +107,14 @@ export default function AdminCommissionClaimsPage() {
     };
 
     const filteredClaims = useMemo(() => {
+        const q = searchQuery.toLowerCase();
         return claims.filter(c => {
             const matchesStatus = statusFilter === "all" || c.status === statusFilter;
-            const matchesSearch = !searchQuery ||
-                (c.employee?.name && c.employee.name.toLowerCase().includes(searchQuery.toLowerCase())) ||
-                (c.customer_name && c.customer_name.toLowerCase().includes(searchQuery.toLowerCase())) ||
-                (c.emp_id && c.emp_id.toLowerCase().includes(searchQuery.toLowerCase()));
+            const matchesSearch = !q ||
+                (c.employee?.name && c.employee.name.toLowerCase().includes(q)) ||
+                (c.customer_name && c.customer_name.toLowerCase().includes(q)) ||
+                (c.invoice_number && c.invoice_number.toLowerCase().includes(q)) ||
+                (c.emp_id && c.emp_id.toLowerCase().includes(q));
             return matchesStatus && matchesSearch;
         });
     }, [claims, statusFilter, searchQuery]);
@@ -184,7 +187,7 @@ export default function AdminCommissionClaimsPage() {
                             className={styles.input}
                             style={{ width: '100%', paddingLeft: 35 }}
                             type="text" 
-                            placeholder="ค้นหาชื่อ, รหัสพนักงาน, ลูกค้า..." 
+                            placeholder="ค้นหาชื่อ, รหัสพนักงาน, ลูกค้า, เลขที่ใบกำกับ/ใบเสร็จ..." 
                             value={searchQuery}
                             onChange={e => setSearchQuery(e.target.value)}
                         />
@@ -240,6 +243,7 @@ export default function AdminCommissionClaimsPage() {
                                     <th>พนักงาน</th>
                                     <th>วันที่</th>
                                     <th>ลูกค้า</th>
+                                    <th>เลขที่ใบกำกับ / ใบเสร็จ</th>
                                     <th>คอมมิชชั่น/คน</th>
                                     <th>สถานะ</th>
                                     <th style={{ textAlign: "right" }}>จัดการ</th>
@@ -261,6 +265,7 @@ export default function AdminCommissionClaimsPage() {
                                             </td>
                                             <td>{new Date(claim.date).toLocaleDateString("th-TH")}</td>
                                             <td style={{ fontWeight: 500 }}>{claim.customer_name}</td>
+                                            <td>{claim.invoice_number || "—"}</td>
                                             <td>
                                                 {claim.status === "pending_admin" || claim.status === "pending_supervisor" ? (
                                                     <input 

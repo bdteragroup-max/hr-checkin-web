@@ -92,6 +92,7 @@ export async function PATCH(request: Request) {
                     id: claim.id,
                     employeeName: claim.employee.nickname ? `${claim.employee.name} (${claim.employee.nickname})` : claim.employee.name,
                     customerName: claim.customer_name,
+                    invoiceNumber: claim.invoice_number || undefined,
                     date: claim.date.toLocaleDateString("th-TH"),
                     totalAmount: claim.total_commission?.toLocaleString() || "0",
                     perPerson: claim.per_person_commission?.toLocaleString() || "0",
@@ -111,6 +112,7 @@ export async function PATCH(request: Request) {
                     id: claim.id,
                     employeeName: claim.employee.nickname ? `${claim.employee.name} (${claim.employee.nickname})` : claim.employee.name,
                     customerName: claim.customer_name,
+                    invoiceNumber: claim.invoice_number || undefined,
                     date: claim.date.toLocaleDateString("th-TH"),
                     totalAmount: updated.total_commission?.toLocaleString() || "รอคำนวณ",
                     perPerson: updated.per_person_commission?.toLocaleString() || "รอคำนวณ"
